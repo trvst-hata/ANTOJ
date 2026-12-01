@@ -1,1 +1,1 @@
-"""Business logic services."""
+"""Application business logic, auth, and queue producer services."""

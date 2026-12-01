@@ -1,6 +1,7 @@
 """Unit and integration tests for ANTOJ-40 Users & JWT Authentication API."""
 
 from collections.abc import Generator
+from dataclasses import replace
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -21,21 +22,16 @@ TEST_JWT_SECRET = "test-only-jwt-secret-key-at-least-32-bytes"
 
 
 def get_test_settings() -> Settings:
-    return Settings(
+    return replace(
+        get_settings(),
         app_name="ANTOJ Test API",
         app_env="testing",
         database_url="sqlite://",
-        db_server="localhost",
-        db_port=1433,
-        db_name="ANTOJ",
-        db_user="sa",
-        db_password="",
-        db_driver="ODBC Driver 18 for SQL Server",
-        db_trust_server_certificate=True,
         jwt_secret_key=TEST_JWT_SECRET,
         jwt_algorithm="HS256",
         jwt_access_token_expire_minutes=60,
         cors_origins=("http://localhost:5173",),
+        auth_dev_fallback_enabled=False,
     )
 
 

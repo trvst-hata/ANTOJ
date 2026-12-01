@@ -1,1 +1,1 @@
-"""Database engine, session management, and ORM base."""
+"""Database package for SQLAlchemy base and session management."""

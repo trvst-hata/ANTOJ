@@ -37,10 +37,19 @@ class Settings:
     db_password: str
     db_driver: str
     db_trust_server_certificate: bool
+    redis_url: str | None
+    redis_host: str
+    redis_port: int
+    redis_db: int
+    redis_password: str | None
+    judge_queue_key: str
     jwt_secret_key: str
     jwt_algorithm: str
     jwt_access_token_expire_minutes: int
     cors_origins: tuple[str, ...]
+    auth_dev_fallback_enabled: bool
+    auth_dev_default_user_id: int
+    max_source_code_bytes: int
 
     @property
     def sqlalchemy_database_uri(self) -> str:
@@ -63,6 +72,8 @@ class Settings:
 def get_settings() -> Settings:
     """Return cached application settings."""
     app_env = os.getenv("APP_ENV", "development").strip().lower()
+    fallback_default = app_env != "production"
+
     return Settings(
         app_name=os.getenv("APP_NAME", "ANTOJ Backend API"),
         app_env=app_env,
@@ -74,6 +85,12 @@ def get_settings() -> Settings:
         db_password=os.getenv("DB_PASSWORD", ""),
         db_driver=os.getenv("DB_DRIVER", "ODBC Driver 18 for SQL Server"),
         db_trust_server_certificate=_parse_bool(os.getenv("DB_TRUST_SERVER_CERTIFICATE"), True),
+        redis_url=os.getenv("REDIS_URL"),
+        redis_host=os.getenv("REDIS_HOST", "localhost"),
+        redis_port=int(os.getenv("REDIS_PORT", "6379")),
+        redis_db=int(os.getenv("REDIS_DB", "0")),
+        redis_password=os.getenv("REDIS_PASSWORD") or None,
+        judge_queue_key=os.getenv("JUDGE_QUEUE_KEY", "antoj:judge:queue"),
         jwt_secret_key=os.getenv("JWT_SECRET_KEY", "dev-insecure-secret-change-me"),
         jwt_algorithm=os.getenv("JWT_ALGORITHM", "HS256"),
         jwt_access_token_expire_minutes=int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60")),
@@ -81,4 +98,9 @@ def get_settings() -> Settings:
             os.getenv("CORS_ORIGINS"),
             ("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"),
         ),
+        auth_dev_fallback_enabled=_parse_bool(
+            os.getenv("AUTH_DEV_FALLBACK_ENABLED"), fallback_default
+        ),
+        auth_dev_default_user_id=int(os.getenv("AUTH_DEV_DEFAULT_USER_ID", "1")),
+        max_source_code_bytes=int(os.getenv("MAX_SOURCE_CODE_BYTES", "65536")),
     )

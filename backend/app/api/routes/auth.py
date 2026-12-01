@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.security import create_access_token, get_current_user
+from app.core.security import create_access_token, require_bearer_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
@@ -54,6 +54,6 @@ def login(
     status_code=status.HTTP_200_OK,
     summary="Get the currently authenticated user",
 )
-def get_me(current_user: User = Depends(get_current_user)) -> User:
+def get_me(current_user: User = Depends(require_bearer_user)) -> User:
     """Return the profile of the user identified by the Bearer JWT."""
     return current_user

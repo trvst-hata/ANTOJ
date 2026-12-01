@@ -1,1 +1,1 @@
-"""Backend test suite."""
+"""Backend unit and API test suite."""

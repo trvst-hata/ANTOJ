@@ -10,7 +10,7 @@ from app.core.config import get_settings
 
 
 def create_db_engine() -> Engine:
-    """Create a SQLAlchemy engine from current settings."""
+    """Create a SQLAlchemy engine from current runtime settings."""
     settings = get_settings()
     uri = settings.sqlalchemy_database_uri
     connect_args: dict[str, object] = {}

@@ -1,12 +1,14 @@
 """FastAPI application entrypoint for the ANTOJ backend."""
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.routes.auth import router as auth_router
 from app.api.routes.submissions import get_redis, router as submissions_router
 from app.core.config import get_settings
 from app.db.session import get_db
@@ -19,6 +21,14 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version="0.1.0",
         description="ANTOJ Online Judge Backend API",
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     @app.get("/health", tags=["health"])
@@ -42,6 +52,7 @@ def create_app() -> FastAPI:
         overall = "ok" if db_status == "ok" and redis_status == "ok" else "degraded"
         return {"status": overall, "database": db_status, "redis": redis_status}
 
+    app.include_router(auth_router)
     app.include_router(submissions_router)
     return app
 

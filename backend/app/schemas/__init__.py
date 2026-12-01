@@ -1,5 +1,6 @@
-"""Pydantic schemas for request validation, responses, and queue jobs."""
+"""Pydantic schemas for authentication, submissions, and queue jobs."""
 
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.schemas.submission import (
     JudgeJobPayload,
     SubmissionCreateRequest,
@@ -11,6 +12,10 @@ from app.schemas.submission import (
 )
 
 __all__ = [
+    "LoginRequest",
+    "RegisterRequest",
+    "TokenResponse",
+    "UserResponse",
     "SupportedLanguage",
     "SubmissionStatus",
     "SubmissionVerdict",

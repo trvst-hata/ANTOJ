@@ -16,6 +16,13 @@ def _parse_bool(value: str | None, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _parse_csv(value: str | None, default: tuple[str, ...]) -> tuple[str, ...]:
+    if not value:
+        return default
+    items = tuple(item.strip() for item in value.split(",") if item.strip())
+    return items or default
+
+
 @dataclass(frozen=True)
 class Settings:
     """Runtime settings for the ANTOJ backend API."""
@@ -38,6 +45,8 @@ class Settings:
     judge_queue_key: str
     jwt_secret_key: str
     jwt_algorithm: str
+    jwt_access_token_expire_minutes: int
+    cors_origins: tuple[str, ...]
     auth_dev_fallback_enabled: bool
     auth_dev_default_user_id: int
     max_source_code_bytes: int
@@ -84,6 +93,11 @@ def get_settings() -> Settings:
         judge_queue_key=os.getenv("JUDGE_QUEUE_KEY", "antoj:judge:queue"),
         jwt_secret_key=os.getenv("JWT_SECRET_KEY", "dev-insecure-secret-change-me"),
         jwt_algorithm=os.getenv("JWT_ALGORITHM", "HS256"),
+        jwt_access_token_expire_minutes=int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60")),
+        cors_origins=_parse_csv(
+            os.getenv("CORS_ORIGINS"),
+            ("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"),
+        ),
         auth_dev_fallback_enabled=_parse_bool(
             os.getenv("AUTH_DEV_FALLBACK_ENABLED"), fallback_default
         ),

@@ -1,101 +1,204 @@
-"""JWT authentication and standalone development fallback dependency."""
+"""Password hashing (bcrypt), JWT issuance/verification, and auth dependencies."""
 
-import base64
-import hashlib
-import hmac
-import json
-import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import bcrypt
 from fastapi import Depends, Header, HTTPException, status
+import jwt
+from jwt import InvalidTokenError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.user import User
 
+MAX_BCRYPT_PASSWORD_BYTES = 72
+BCRYPT_ROUNDS = 12
 
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+def hash_password(plain_password: str) -> str:
+    """Hash a plaintext password using bcrypt with a random per-password salt."""
+    password_bytes = plain_password.encode("utf-8")
+    if len(password_bytes) > MAX_BCRYPT_PASSWORD_BYTES:
+        raise ValueError("Password exceeds maximum bcrypt length of 72 bytes.")
+    salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
+    return bcrypt.hashpw(password_bytes, salt).decode("utf-8")
 
 
-def _b64url_decode(encoded: str) -> bytes:
-    padding = "=" * (-len(encoded) % 4)
-    return base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
+def verify_password(plain_password: str, password_hash: str) -> bool:
+    """Verify a plaintext password against a stored bcrypt hash safely."""
+    if not plain_password or not password_hash:
+        return False
+    password_bytes = plain_password.encode("utf-8")
+    if len(password_bytes) > MAX_BCRYPT_PASSWORD_BYTES:
+        return False
+    try:
+        return bcrypt.checkpw(password_bytes, password_hash.encode("utf-8"))
+    except ValueError:
+        return False
 
 
 def create_access_token(
-    user_id: int,
-    secret_key: str,
-    expires_in_seconds: int = 3600,
+    user: User | None = None,
+    *,
+    user_id: int | None = None,
+    secret_key: str | None = None,
+    settings: Settings | None = None,
+    expires_delta: timedelta | None = None,
+    expires_in_seconds: int | None = None,
     extra_claims: dict[str, Any] | None = None,
 ) -> str:
-    """Create a standard HS256 JWT token for testing or auth integration."""
-    now = int(time.time())
-    header = {"alg": "HS256", "typ": "JWT"}
-    payload: dict[str, Any] = {
-        "sub": str(user_id),
-        "user_id": user_id,
-        "iat": now,
-        "exp": now + expires_in_seconds,
-    }
+    """Create a signed JWT access token for a User ORM instance or explicit user_id."""
+    resolved_settings = settings or get_settings()
+    resolved_secret = secret_key or resolved_settings.jwt_secret_key
+
+    now = datetime.now(timezone.utc)
+    if expires_delta is not None:
+        ttl = expires_delta
+    elif expires_in_seconds is not None:
+        ttl = timedelta(seconds=expires_in_seconds)
+    else:
+        ttl = timedelta(minutes=resolved_settings.jwt_access_token_expire_minutes)
+    exp = now + ttl
+
+    if user is not None:
+        resolved_user_id = user.id
+        payload: dict[str, Any] = {
+            "sub": str(user.id),
+            "user_id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role,
+            "iat": int(now.timestamp()),
+            "exp": int(exp.timestamp()),
+        }
+    elif user_id is not None:
+        resolved_user_id = user_id
+        payload = {
+            "sub": str(resolved_user_id),
+            "user_id": resolved_user_id,
+            "iat": int(now.timestamp()),
+            "exp": int(exp.timestamp()),
+        }
+    else:
+        raise ValueError("Either user or user_id must be provided to create_access_token.")
+
     if extra_claims:
         payload.update(extra_claims)
 
-    header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
-    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    signature = hmac.new(secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
-    return f"{header_b64}.{payload_b64}.{_b64url_encode(signature)}"
+    return jwt.encode(
+        payload,
+        resolved_secret,
+        algorithm=resolved_settings.jwt_algorithm,
+    )
 
 
 def decode_hs256_jwt(token: str, secret_key: str) -> dict[str, Any]:
-    """Verify and decode an HS256 JWT without requiring external crypto dependencies."""
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise ValueError("Invalid JWT structure")
-
-    header_b64, payload_b64, signature_b64 = parts
+    """Verify and decode an HS256 JWT, raising ValueError on invalid/expired tokens."""
     try:
-        header = json.loads(_b64url_decode(header_b64))
-        payload = json.loads(_b64url_decode(payload_b64))
-        provided_sig = _b64url_decode(signature_b64)
-    except Exception as exc:
-        raise ValueError("Malformed JWT encoding") from exc
-
-    if not isinstance(header, dict) or header.get("alg") != "HS256":
-        raise ValueError("Unsupported JWT algorithm")
+        payload = jwt.decode(
+            token,
+            secret_key,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp"]},
+        )
+    except InvalidTokenError as exc:
+        raise ValueError(str(exc)) from exc
     if not isinstance(payload, dict):
         raise ValueError("Invalid JWT payload")
-
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    expected_sig = hmac.new(secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
-    if not hmac.compare_digest(provided_sig, expected_sig):
-        raise ValueError("Invalid JWT signature")
-
-    exp = payload.get("exp")
-    if exp is not None:
-        try:
-            exp_ts = float(exp)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("Invalid JWT exp claim") from exc
-        if time.time() >= exp_ts:
-            raise ValueError("JWT token has expired")
-
     return payload
 
 
-def _extract_user_id_from_claims(claims: dict[str, Any]) -> int:
+def decode_access_token(token: str, settings: Settings) -> dict[str, Any]:
+    """Decode and validate a JWT access token, raising HTTP 401 on any failure."""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret_key,
+            algorithms=[settings.jwt_algorithm],
+            options={"require": ["sub", "exp"]},
+        )
+    except InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token payload.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
+
+
+def _extract_user_id(claims: dict[str, Any]) -> int:
     raw_user_id = claims.get("user_id", claims.get("sub"))
     if raw_user_id is None:
-        raise ValueError("Token missing user identifier")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token missing user identifier.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     try:
         user_id = int(raw_user_id)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Invalid user identifier in token") from exc
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid user identifier in token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
     if user_id <= 0:
-        raise ValueError("Invalid user identifier in token")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid user identifier in token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user_id
+
+
+def _resolve_user_from_authorization(
+    authorization: str,
+    db: Session,
+    settings: Settings,
+) -> User:
+    scheme, _, token = authorization.strip().partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Authorization header format. Expected 'Bearer <token>'.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    claims = decode_access_token(token.strip(), settings)
+    user_id = _extract_user_id(claims)
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated user not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def require_bearer_user(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> User:
+    """Strictly require a valid Bearer JWT header without dev fallback."""
+    if authorization is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return _resolve_user_from_authorization(authorization, db, settings)
 
 
 def get_current_user(
@@ -106,38 +209,8 @@ def get_current_user(
 ) -> User:
     """Resolve the authenticated user via Bearer JWT, or explicit standalone dev fallback."""
     if authorization is not None:
-        scheme, _, token = authorization.strip().partition(" ")
-        if scheme.lower() != "bearer" or not token:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid Authorization header format. Expected 'Bearer <token>'.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        if settings.jwt_algorithm != "HS256":
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Unsupported server JWT algorithm configuration.",
-            )
-        try:
-            claims = decode_hs256_jwt(token, settings.jwt_secret_key)
-            user_id = _extract_user_id_from_claims(claims)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=str(exc),
-                headers={"WWW-Authenticate": "Bearer"},
-            ) from exc
+        return _resolve_user_from_authorization(authorization, db, settings)
 
-        user = db.get(User, user_id)
-        if user is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authenticated user not found.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        return user
-
-    # Standalone test fallback when no Authorization header is provided
     if not settings.auth_dev_fallback_enabled:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

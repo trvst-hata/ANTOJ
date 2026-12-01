@@ -68,10 +68,11 @@ CREATE TABLE Submissions (
     problem_id INT NOT NULL FOREIGN KEY REFERENCES Problems(id),
     language NVARCHAR(20) NOT NULL, -- 'cpp', 'python'
     source_code NVARCHAR(MAX) NOT NULL,
-    status NVARCHAR(20) NOT NULL DEFAULT 'PENDING', -- 'PENDING', 'AC', 'WA', 'TLE', 'RE', 'CE'
+    status NVARCHAR(20) NOT NULL CONSTRAINT DF_Submissions_status DEFAULT 'Pending', -- 'Pending', 'Judging', 'Completed', 'Failed'
+    verdict NVARCHAR(10) NULL, -- NULL or 'AC', 'WA', 'TLE', 'MLE', 'RE', 'CE'
     execution_time_ms INT NULL,
-    memory_used_kb INT NULL,
-    submitted_at DATETIME2 DEFAULT GETDATE()
+    memory_kb INT NULL,
+    created_at DATETIME2 NOT NULL CONSTRAINT DF_Submissions_created_at DEFAULT GETDATE()
 );
 GO
 

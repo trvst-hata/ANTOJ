@@ -1,0 +1,92 @@
+"""Application configuration loaded from environment variables."""
+
+from dataclasses import dataclass
+from functools import lru_cache
+import os
+from urllib.parse import quote_plus
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _parse_bool(value: str | None, default: bool) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Runtime settings for the ANTOJ backend API."""
+
+    app_name: str
+    app_env: str
+    database_url: str | None
+    db_server: str
+    db_port: int
+    db_name: str
+    db_user: str
+    db_password: str
+    db_driver: str
+    db_trust_server_certificate: bool
+    redis_url: str | None
+    redis_host: str
+    redis_port: int
+    redis_db: int
+    redis_password: str | None
+    judge_queue_key: str
+    jwt_secret_key: str
+    jwt_algorithm: str
+    auth_dev_fallback_enabled: bool
+    auth_dev_default_user_id: int
+    max_source_code_bytes: int
+
+    @property
+    def sqlalchemy_database_uri(self) -> str:
+        """Build the SQLAlchemy connection URI for SQL Server (or return DATABASE_URL override)."""
+        if self.database_url:
+            return self.database_url
+
+        odbc_params = (
+            f"DRIVER={{{self.db_driver}}};"
+            f"SERVER={self.db_server},{self.db_port};"
+            f"DATABASE={self.db_name};"
+            f"UID={self.db_user};"
+            f"PWD={self.db_password};"
+            f"TrustServerCertificate={'yes' if self.db_trust_server_certificate else 'no'};"
+        )
+        return f"mssql+pyodbc:///?odbc_connect={quote_plus(odbc_params)}"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    fallback_default = app_env != "production"
+
+    return Settings(
+        app_name=os.getenv("APP_NAME", "ANTOJ Backend API"),
+        app_env=app_env,
+        database_url=os.getenv("DATABASE_URL"),
+        db_server=os.getenv("DB_SERVER", "localhost"),
+        db_port=int(os.getenv("DB_PORT", "1433")),
+        db_name=os.getenv("DB_NAME", "ANTOJ"),
+        db_user=os.getenv("DB_USER", "sa"),
+        db_password=os.getenv("DB_PASSWORD", ""),
+        db_driver=os.getenv("DB_DRIVER", "ODBC Driver 18 for SQL Server"),
+        db_trust_server_certificate=_parse_bool(os.getenv("DB_TRUST_SERVER_CERTIFICATE"), True),
+        redis_url=os.getenv("REDIS_URL"),
+        redis_host=os.getenv("REDIS_HOST", "localhost"),
+        redis_port=int(os.getenv("REDIS_PORT", "6379")),
+        redis_db=int(os.getenv("REDIS_DB", "0")),
+        redis_password=os.getenv("REDIS_PASSWORD") or None,
+        judge_queue_key=os.getenv("JUDGE_QUEUE_KEY", "antoj:judge:queue"),
+        jwt_secret_key=os.getenv("JWT_SECRET_KEY", "dev-insecure-secret-change-me"),
+        jwt_algorithm=os.getenv("JWT_ALGORITHM", "HS256"),
+        auth_dev_fallback_enabled=_parse_bool(
+            os.getenv("AUTH_DEV_FALLBACK_ENABLED"), fallback_default
+        ),
+        auth_dev_default_user_id=int(os.getenv("AUTH_DEV_DEFAULT_USER_ID", "1")),
+        max_source_code_bytes=int(os.getenv("MAX_SOURCE_CODE_BYTES", "65536")),
+    )

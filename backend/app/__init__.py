@@ -1,0 +1,1 @@
+"""ANTOJ Backend application package."""

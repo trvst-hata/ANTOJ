@@ -3,7 +3,7 @@ import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AuthPage } from './pages/AuthPage';
-import { SessionStatusPage } from './pages/SessionStatusPage';
+import { ProblemDetailPage } from './pages/ProblemDetailPage';
 
 function AppRoutes() {
   const { status } = useAuth();
@@ -18,20 +18,27 @@ function AppRoutes() {
     <Routes>
       <Route
         path="/login"
-        element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage mode="login" />}
+        element={
+          isAuthenticated ? (
+            <Navigate to="/problems/APLUSB" replace />
+          ) : (
+            <AuthPage mode="login" />
+          )
+        }
       />
       <Route
         path="/register"
-        element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage mode="register" />}
+        element={
+          isAuthenticated ? (
+            <Navigate to="/problems/APLUSB" replace />
+          ) : (
+            <AuthPage mode="register" />
+          )
+        }
       />
-      <Route
-        path="/"
-        element={isAuthenticated ? <SessionStatusPage /> : <Navigate to="/login" replace />}
-      />
-      <Route
-        path="*"
-        element={<Navigate to={isAuthenticated ? '/' : '/login'} replace />}
-      />
+      <Route path="/problems/:code" element={<ProblemDetailPage />} />
+      <Route path="/" element={<Navigate to="/problems/APLUSB" replace />} />
+      <Route path="*" element={<Navigate to="/problems/APLUSB" replace />} />
     </Routes>
   );
 }
@@ -40,7 +47,7 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
+        <div className="flex min-h-screen flex-col bg-white text-slate-900">
           <TopBar />
           <AppRoutes />
         </div>

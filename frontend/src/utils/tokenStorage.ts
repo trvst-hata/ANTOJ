@@ -15,7 +15,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isUserRole(value: unknown): value is UserRole {
-  return value === 'USER' || value === 'ADMIN';
+  return (
+    value === 'USER' ||
+    value === 'STUDENT' ||
+    value === 'SETTER' ||
+    value === 'ADMIN'
+  );
 }
 
 export function isValidUser(value: unknown): value is User {

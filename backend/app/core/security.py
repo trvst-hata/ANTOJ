@@ -201,6 +201,29 @@ def require_bearer_user(
     return _resolve_user_from_authorization(authorization, db, settings)
 
 
+def get_optional_bearer_user(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> User | None:
+    """Resolve the Bearer JWT user if an Authorization header is present, else None."""
+    if authorization is None:
+        return None
+    return _resolve_user_from_authorization(authorization, db, settings)
+
+
+def require_admin_user(
+    current_user: User = Depends(require_bearer_user),
+) -> User:
+    """Require an authenticated user with the ADMIN role."""
+    if current_user.role.upper() != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required.",
+        )
+    return current_user
+
+
 def get_current_user(
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),

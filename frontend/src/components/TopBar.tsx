@@ -1,49 +1,81 @@
-import { LogOut, Terminal } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { getApiBaseUrl } from '../services/api';
+import { LogOut } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { useAuth } from '@/context/AuthContext';
+import { cn } from '@/lib/utils';
 
 export function TopBar() {
   const { status, user, logout } = useAuth();
-  const apiTarget = getApiBaseUrl() || 'proxy:/api';
+  const location = useLocation();
+
+  const isProblemsActive = location.pathname.startsWith('/problems');
+  const isAdminActive = location.pathname.startsWith('/admin');
 
   return (
-    <header className="h-12 shrink-0 border-b border-zinc-800 bg-zinc-950 px-4 sm:px-6">
+    <header className="h-12 shrink-0 border-b border-slate-200 bg-white px-4 sm:px-6">
       <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-100">
-            <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-          </div>
-          <span className="text-sm font-semibold tracking-tight text-zinc-100">ANTOJ</span>
-          <span className="hidden rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-zinc-400 sm:inline-block">
-            AUTH // ANTOJ-41
-          </span>
+        <div className="flex items-center gap-6">
+          <Link
+            to="/problems"
+            className="font-mono text-base font-semibold tracking-tight text-[#1fa6a0]"
+          >
+            ANTOJ
+          </Link>
+
+          <nav aria-label="Điều hướng chính" className="flex items-center gap-1">
+            <Link
+              to="/problems"
+              className={cn(
+                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                isProblemsActive
+                  ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )}
+            >
+              Bài tập
+            </Link>
+
+            {status === 'authenticated' && user?.role === 'ADMIN' && (
+              <Link
+                to="/admin/users"
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                  isAdminActive
+                    ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                )}
+              >
+                Quản trị
+              </Link>
+            )}
+          </nav>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] tabular-nums text-zinc-400 md:flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" aria-hidden="true" />
-            <span>API: {apiTarget}</span>
-          </div>
-
+        <div className="flex items-center gap-2">
           {status === 'authenticated' && user ? (
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-950/30 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                {user.username}
+            <>
+              <span className="hidden rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700 sm:inline-block">
+                {user.username} ({user.role})
               </span>
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => logout()}
-                className="inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-700 hover:bg-zinc-800"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Đăng xuất</span>
-              </button>
-            </div>
+              </Button>
+            </>
           ) : (
-            <span className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
-              {status === 'loading' ? 'SYNCING' : 'UNAUTHENTICATED'}
-            </span>
+            <div className="flex items-center gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link to="/login">Đăng nhập</Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link to="/register">Đăng ký</Link>
+              </Button>
+            </div>
           )}
         </div>
       </div>

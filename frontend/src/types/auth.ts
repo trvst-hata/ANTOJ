@@ -1,4 +1,4 @@
-export type UserRole = 'USER' | 'ADMIN';
+export type UserRole = 'USER' | 'STUDENT' | 'SETTER' | 'ADMIN';
 
 export type Verdict = 'PENDING' | 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
 
@@ -7,6 +7,7 @@ export interface User {
   username: string;
   email: string;
   role: UserRole;
+  is_active?: boolean;
   created_at?: string;
 }
 

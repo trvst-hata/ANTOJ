@@ -3,6 +3,33 @@ export type SupportedLanguage = 'cpp' | 'python';
 export type SubmissionStatus = 'Pending' | 'Judging' | 'Completed' | 'Failed';
 export type JudgeVerdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
 
+export interface ProblemSummary {
+  id: number;
+  code: string;
+  title: string;
+  difficulty: ProblemDifficulty;
+  time_limit_ms: number;
+  memory_limit_mb: number;
+  is_public: boolean;
+  contest_id?: number | null;
+  created_at: string;
+}
+
+export interface ProblemListResponse {
+  items: ProblemSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ProblemQueryParams {
+  search?: string;
+  difficulty?: ProblemDifficulty | 'ALL';
+  page?: number;
+  page_size?: number;
+}
+
 export interface SampleTestCase {
   id: number;
   input_data: string;
@@ -10,20 +37,11 @@ export interface SampleTestCase {
   order_index: number;
 }
 
-export interface ProblemDetail {
-  id: number;
-  code: string;
-  title: string;
+export interface ProblemDetail extends ProblemSummary {
   description: string;
   input_format?: string | null;
   output_format?: string | null;
   constraints?: string | null;
-  difficulty: ProblemDifficulty;
-  time_limit_ms: number;
-  memory_limit_mb: number;
-  is_public: boolean;
-  contest_id?: number | null;
-  created_at: string;
   sample_test_cases: SampleTestCase[];
 }
 

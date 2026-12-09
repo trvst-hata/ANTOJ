@@ -1,24 +1,54 @@
 import { LogOut } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
+import { cn } from '@/lib/utils';
 
 export function TopBar() {
   const { status, user, logout } = useAuth();
+  const location = useLocation();
+
+  const isProblemsActive = location.pathname.startsWith('/problems');
+  const isAdminActive = location.pathname.startsWith('/admin');
 
   return (
     <header className="h-12 shrink-0 border-b border-slate-200 bg-white px-4 sm:px-6">
-      <div className="flex h-full items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+      <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-4">
+        <div className="flex items-center gap-6">
           <Link
-            to="/problems/APLUSB"
+            to="/problems"
             className="font-mono text-base font-semibold tracking-tight text-[#1fa6a0]"
           >
             ANTOJ
           </Link>
-          <span className="hidden rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 sm:inline-block">
-            Online Judge Workspace
-          </span>
+
+          <nav aria-label="Điều hướng chính" className="flex items-center gap-1">
+            <Link
+              to="/problems"
+              className={cn(
+                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                isProblemsActive
+                  ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )}
+            >
+              Bài tập
+            </Link>
+
+            {status === 'authenticated' && user?.role === 'ADMIN' && (
+              <Link
+                to="/admin/users"
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                  isAdminActive
+                    ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                )}
+              >
+                Quản trị
+              </Link>
+            )}
+          </nav>
         </div>
 
         <div className="flex items-center gap-2">

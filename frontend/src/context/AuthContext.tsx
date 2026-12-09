@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { registerUnauthorizedHandler } from '../services/api';
+import { ApiError, registerUnauthorizedHandler } from '../services/api';
 import { authService } from '../services/authService';
 import type {
   AuthNotice,
@@ -122,6 +122,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTokenType(initial.tokenType);
     setClaims(initial.claims);
     setNotice(initial.notice);
+
+    if (initial.status !== 'authenticated' || !initial.token) {
+      return;
+    }
+
+    const activeToken = initial.token;
+    const activeTokenType = initial.tokenType;
+    const controller = new AbortController();
+
+    authService
+      .getMe(controller.signal)
+      .then((freshUser) => {
+        if (controller.signal.aborted) return;
+        setUser(freshUser);
+        tokenStorage.saveSession(activeToken, activeTokenType, freshUser);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && (error.status === 0 || error.code === 'ABORTED')) {
+          return;
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {

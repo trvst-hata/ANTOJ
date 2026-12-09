@@ -8,9 +8,9 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from app.core.security import MAX_BCRYPT_PASSWORD_BYTES
 
-USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]{3,50}$")
+USERNAME_PATTERN = re.compile(r"^[a-z0-9._]{3,50}$")
 MAX_EMAIL_LENGTH = 100
-MIN_PASSWORD_LENGTH = 6
+MIN_PASSWORD_LENGTH = 8
 
 
 class RegisterRequest(BaseModel):
@@ -30,7 +30,7 @@ class RegisterRequest(BaseModel):
         cleaned = value.strip()
         if not USERNAME_PATTERN.fullmatch(cleaned):
             raise ValueError(
-                "Username must be 3-50 characters and contain only letters, numbers, '_', '.', or '-'."
+                "Username must be 3-50 characters and contain only lowercase letters, numbers, '.', or '_'."
             )
         return cleaned
 
@@ -48,8 +48,16 @@ class RegisterRequest(BaseModel):
         # Do not strip leading/trailing spaces: spaces are significant in passwords.
         if not value or not value.strip():
             raise ValueError("Password must not be empty or whitespace only.")
-        if len(value) < MIN_PASSWORD_LENGTH:
-            raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+        if (
+            len(value) < MIN_PASSWORD_LENGTH
+            or not re.search(r"[A-Z]", value)
+            or not re.search(r"[a-z]", value)
+            or not re.search(r"[0-9]", value)
+            or not re.search(r"[^A-Za-z0-9]", value)
+        ):
+            raise ValueError(
+                "Password must be at least 8 characters long and include uppercase, lowercase, digit, and special character."
+            )
         if len(value.encode("utf-8")) > MAX_BCRYPT_PASSWORD_BYTES:
             raise ValueError(
                 f"Password must not exceed {MAX_BCRYPT_PASSWORD_BYTES} bytes in UTF-8."

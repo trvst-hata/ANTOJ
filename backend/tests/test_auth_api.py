@@ -148,9 +148,6 @@ def test_register_duplicate_username_returns_409(client: TestClient) -> None:
     dup_exact = _register_sample_user(client, "coder_01", "other@example.com")
     assert dup_exact.status_code == 409
 
-    dup_case = _register_sample_user(client, "Coder_01", "another@example.com")
-    assert dup_case.status_code == 409
-
 
 def test_register_duplicate_email_returns_409(client: TestClient) -> None:
     assert _register_sample_user(client).status_code == 201
@@ -169,9 +166,17 @@ def test_register_duplicate_email_returns_409(client: TestClient) -> None:
         {"username": "ab", "email": "a@example.com", "password": "StrongPassword@123"},
         {"username": "u" * 51, "email": "a@example.com", "password": "StrongPassword@123"},
         {"username": "coder 01", "email": "a@example.com", "password": "StrongPassword@123"},
+        {"username": "Coder_01", "email": "a@example.com", "password": "StrongPassword@123"},
+        {"username": "coder-01", "email": "a@example.com", "password": "StrongPassword@123"},
+        {"username": "người_dùng", "email": "a@example.com", "password": "StrongPassword@123"},
         {"username": "coder_03", "email": "not-an-email", "password": "StrongPassword@123"},
         {"username": "coder_03", "email": ("a" * 90) + "@example.com", "password": "StrongPassword@123"},
         {"username": "coder_03", "email": "a@example.com", "password": "123"},
+        {"username": "coder_03", "email": "a@example.com", "password": "Aa1!abc"},
+        {"username": "coder_03", "email": "a@example.com", "password": "password@123"},
+        {"username": "coder_03", "email": "a@example.com", "password": "PASSWORD@123"},
+        {"username": "coder_03", "email": "a@example.com", "password": "Password@abc"},
+        {"username": "coder_03", "email": "a@example.com", "password": "Password123"},
         {"username": "coder_03", "email": "a@example.com", "password": "      "},
         {"username": "coder_03", "email": "a@example.com", "password": "A" * 73},
     ],

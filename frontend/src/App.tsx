@@ -1,9 +1,11 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import ForgotPasswordPage from './app/auth/forgot-password';
+import LoginPage from './app/auth/login';
+import RegisterPage from './app/auth/register';
 import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminUsersPage } from './pages/AdminUsersPage';
-import { AuthPage } from './pages/AuthPage';
 import { ProblemPreviewPage } from './pages/ProblemPreviewPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 
@@ -21,11 +23,7 @@ function AppRoutes() {
       <Route
         path="/login"
         element={
-          isAuthenticated ? (
-            <Navigate to="/problems" replace />
-          ) : (
-            <AuthPage mode="login" />
-          )
+          isAuthenticated ? <Navigate to="/problems" replace /> : <LoginPage />
         }
       />
       <Route
@@ -34,9 +32,25 @@ function AppRoutes() {
           isAuthenticated ? (
             <Navigate to="/problems" replace />
           ) : (
-            <AuthPage mode="register" />
+            <RegisterPage />
           )
         }
+      />
+      <Route
+        path="/forgot-password"
+        element={
+          isAuthenticated ? (
+            <Navigate to="/problems" replace />
+          ) : (
+            <ForgotPasswordPage />
+          )
+        }
+      />
+      <Route path="/auth/login" element={<Navigate to="/login" replace />} />
+      <Route path="/auth/register" element={<Navigate to="/register" replace />} />
+      <Route
+        path="/auth/forgot-password"
+        element={<Navigate to="/forgot-password" replace />}
       />
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemPreviewPage />} />

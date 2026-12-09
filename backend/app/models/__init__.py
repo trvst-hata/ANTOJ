@@ -2,6 +2,7 @@
 
 from app.models.problem import Problem
 from app.models.submission import Submission
+from app.models.test_case import TestCase
 from app.models.user import User
 
-__all__ = ["User", "Problem", "Submission"]
+__all__ = ["User", "Problem", "Submission", "TestCase"]

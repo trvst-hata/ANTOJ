@@ -14,7 +14,8 @@ CREATE TABLE Users (
     username NVARCHAR(50) NOT NULL UNIQUE,
     email NVARCHAR(100) NOT NULL UNIQUE,
     password_hash NVARCHAR(255) NOT NULL,
-    role NVARCHAR(20) NOT NULL DEFAULT 'USER', -- 'USER', 'ADMIN'
+    role NVARCHAR(20) NOT NULL DEFAULT 'USER', -- 'USER', 'STUDENT', 'SETTER', 'ADMIN'
+    is_active BIT NOT NULL CONSTRAINT DF_Users_is_active DEFAULT 1,
     created_at DATETIME2 DEFAULT GETDATE()
 );
 GO
@@ -39,13 +40,35 @@ CREATE TABLE Problems (
     code NVARCHAR(30) NOT NULL UNIQUE, -- VD: APLUSB
     title NVARCHAR(200) NOT NULL,
     description NVARCHAR(MAX) NOT NULL,
+    input_format NVARCHAR(MAX) NULL,
+    output_format NVARCHAR(MAX) NULL,
+    constraints NVARCHAR(MAX) NULL,
     difficulty NVARCHAR(20) NOT NULL DEFAULT 'EASY', -- 'EASY', 'MEDIUM', 'HARD'
     time_limit_ms INT NOT NULL DEFAULT 1000,
     memory_limit_mb INT NOT NULL DEFAULT 256,
+    is_public BIT NOT NULL CONSTRAINT DF_Problems_is_public DEFAULT 1,
     contest_id INT NULL FOREIGN KEY REFERENCES Contests(id),
     created_by INT FOREIGN KEY REFERENCES Users(id),
     created_at DATETIME2 DEFAULT GETDATE()
 );
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE name = N'IX_Problems_public_difficulty' AND object_id = OBJECT_ID(N'dbo.Problems')
+)
+BEGIN
+    CREATE INDEX IX_Problems_public_difficulty ON dbo.Problems (is_public, difficulty);
+END
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE name = N'IX_Problems_title' AND object_id = OBJECT_ID(N'dbo.Problems')
+)
+BEGIN
+    CREATE INDEX IX_Problems_title ON dbo.Problems (title);
+END
 GO
 
 -- 4. Bảng TestCases
@@ -99,14 +122,21 @@ GO
 IF NOT EXISTS (SELECT 1 FROM Problems WHERE code = 'APLUSB')
 BEGIN
     DECLARE @adminId INT = (SELECT TOP 1 id FROM Users WHERE username = 'admin');
-    INSERT INTO Problems (code, title, description, difficulty, time_limit_ms, memory_limit_mb, created_by)
+    INSERT INTO Problems (
+        code, title, description, input_format, output_format, constraints,
+        difficulty, time_limit_ms, memory_limit_mb, is_public, created_by
+    )
     VALUES (
         'APLUSB',
         N'Tính tổng A + B',
         N'Cho hai số nguyên A và B. Hãy in ra tổng của chúng.',
+        N'Một dòng duy nhất chứa hai số nguyên A và B cách nhau bởi khoảng trắng.',
+        N'In ra một số nguyên duy nhất là giá trị của A + B.',
+        N'-10^9 ≤ A, B ≤ 10^9',
         'EASY',
         1000,
         256,
+        1,
         @adminId
     );
 

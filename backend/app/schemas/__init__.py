@@ -1,6 +1,14 @@
-"""Pydantic schemas for authentication, submissions, and queue jobs."""
+"""Pydantic schemas for authentication, problems, submissions, queue jobs, and admin."""
 
+from app.schemas.admin import AdminUserListResponse, AdminUserResponse, UpdateUserRoleRequest
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
+from app.schemas.problem import (
+    ProblemDetailResponse,
+    ProblemDifficulty,
+    ProblemListResponse,
+    ProblemSummaryResponse,
+    SampleTestCaseResponse,
+)
 from app.schemas.submission import (
     JudgeJobPayload,
     SubmissionCreateRequest,
@@ -12,10 +20,18 @@ from app.schemas.submission import (
 )
 
 __all__ = [
+    "AdminUserListResponse",
+    "AdminUserResponse",
+    "UpdateUserRoleRequest",
     "LoginRequest",
     "RegisterRequest",
     "TokenResponse",
     "UserResponse",
+    "ProblemDifficulty",
+    "ProblemSummaryResponse",
+    "ProblemListResponse",
+    "SampleTestCaseResponse",
+    "ProblemDetailResponse",
     "SupportedLanguage",
     "SubmissionStatus",
     "SubmissionVerdict",

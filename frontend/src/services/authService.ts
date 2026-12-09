@@ -103,6 +103,23 @@ export const authService = {
     };
   },
 
+  async getMe(signal?: AbortSignal): Promise<User> {
+    const response = await apiRequest<User>('/api/auth/me', {
+      method: 'GET',
+      signal,
+    });
+
+    if (!isValidUser(response)) {
+      throw new ApiError(
+        500,
+        'Phản hồi hồ sơ người dùng không hợp lệ.',
+        'INVALID_USER_PAYLOAD',
+      );
+    }
+
+    return response;
+  },
+
   logout(): void {
     tokenStorage.clearSession();
   },

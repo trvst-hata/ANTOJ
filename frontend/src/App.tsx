@@ -1,11 +1,13 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import ForgotPasswordPage from './app/auth/forgot-password';
 import LoginPage from './app/auth/login';
 import RegisterPage from './app/auth/register';
-import ForgotPasswordPage from './app/auth/forgot-password';
+import { ProblemDetailPage } from './pages/ProblemDetailPage';
 
 function AppRoutes() {
-  const { status, user, logout } = useAuth();
+  const { status } = useAuth();
 
   if (status === 'loading') {
     return (
@@ -27,55 +29,46 @@ function AppRoutes() {
     <Routes>
       <Route
         path="/login"
-        element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />}
-      />
-      <Route
-        path="/register"
-        element={isAuthenticated ? <Navigate to="/" replace /> : <RegisterPage />}
-      />
-      <Route
-        path="/forgot-password"
-        element={
-          isAuthenticated ? <Navigate to="/" replace /> : <ForgotPasswordPage />
-        }
-      />
-      <Route path="/auth/login" element={<Navigate to="/login" replace />} />
-      <Route path="/auth/register" element={<Navigate to="/register" replace />} />
-      <Route
-        path="/auth/forgot-password"
-        element={<Navigate to="/forgot-password" replace />}
-      />
-      <Route
-        path="/"
         element={
           isAuthenticated ? (
-            <div className="mx-auto flex w-full max-w-4xl items-center justify-between border-b border-slate-200 p-6">
-              <div>
-                <p className="text-sm text-slate-500">Xin chào,</p>
-                <p className="font-mono text-lg font-semibold text-slate-900">
-                  {user?.username}{' '}
-                  <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
-                    {user?.role}
-                  </span>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => logout()}
-                className="cursor-pointer rounded-md border border-slate-200 px-3 py-1.5 text-sm transition-colors duration-150 hover:bg-slate-100"
-              >
-                Đăng xuất
-              </button>
-            </div>
+            <Navigate to="/problems/APLUSB" replace />
           ) : (
-            <Navigate to="/login" replace />
+            <LoginPage />
           )
         }
       />
       <Route
-        path="*"
-        element={<Navigate to={isAuthenticated ? '/' : '/login'} replace />}
+        path="/register"
+        element={
+          isAuthenticated ? (
+            <Navigate to="/problems/APLUSB" replace />
+          ) : (
+            <RegisterPage />
+          )
+        }
       />
+      <Route
+        path="/forgot-password"
+        element={
+          isAuthenticated ? (
+            <Navigate to="/problems/APLUSB" replace />
+          ) : (
+            <ForgotPasswordPage />
+          )
+        }
+      />
+      <Route path="/auth/login" element={<Navigate to="/login" replace />} />
+      <Route
+        path="/auth/register"
+        element={<Navigate to="/register" replace />}
+      />
+      <Route
+        path="/auth/forgot-password"
+        element={<Navigate to="/forgot-password" replace />}
+      />
+      <Route path="/problems/:code" element={<ProblemDetailPage />} />
+      <Route path="/" element={<Navigate to="/problems/APLUSB" replace />} />
+      <Route path="*" element={<Navigate to="/problems/APLUSB" replace />} />
     </Routes>
   );
 }
@@ -84,7 +77,8 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="min-h-svh bg-white text-slate-900">
+        <div className="flex min-h-svh flex-col bg-white text-slate-900">
+          <TopBar />
           <AppRoutes />
         </div>
       </BrowserRouter>

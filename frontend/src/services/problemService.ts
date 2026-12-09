@@ -1,4 +1,8 @@
-import type { ProblemListResponse, ProblemQueryParams } from '../types/problem';
+import type {
+  ProblemDetail,
+  ProblemListResponse,
+  ProblemQueryParams,
+} from '../types/problem';
 import { apiRequest } from './api';
 
 export async function fetchProblems(
@@ -27,4 +31,17 @@ export async function fetchProblems(
     skipUnauthorizedRedirect: true,
     signal,
   });
+}
+
+export async function fetchProblemDetail(
+  codeOrId: string,
+  signal?: AbortSignal,
+): Promise<ProblemDetail> {
+  return apiRequest<ProblemDetail>(
+    `/api/problems/${encodeURIComponent(codeOrId)}`,
+    {
+      method: 'GET',
+      signal,
+    },
+  );
 }

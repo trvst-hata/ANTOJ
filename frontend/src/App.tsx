@@ -6,7 +6,7 @@ import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminUsersPage } from './pages/AdminUsersPage';
-import { ProblemPreviewPage } from './pages/ProblemPreviewPage';
+import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 
 function AppRoutes() {
@@ -53,7 +53,7 @@ function AppRoutes() {
         element={<Navigate to="/forgot-password" replace />}
       />
       <Route path="/problems" element={<ProblemsPage />} />
-      <Route path="/problems/:code" element={<ProblemPreviewPage />} />
+      <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route
         path="/admin/users"
         element={
@@ -74,7 +74,7 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="flex min-h-screen flex-col bg-white text-slate-900">
+        <div className="flex min-h-svh flex-col bg-white text-slate-900">
           <TopBar />
           <AppRoutes />
         </div>

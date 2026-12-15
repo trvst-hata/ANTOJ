@@ -72,6 +72,12 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
 
 
 def _seed_users(db_session: Session) -> dict[str, User]:
+    super_admin = User(
+        username="superadmin",
+        email="superadmin@antoj.local",
+        password_hash=hash_password("SuperAdminPass@123"),
+        role="SUPER_ADMIN",
+    )
     admin = User(
         username="admin",
         email="admin@antoj.local",
@@ -96,9 +102,10 @@ def _seed_users(db_session: Session) -> dict[str, User]:
         password_hash=hash_password("LegacyPass@123"),
         role="USER",
     )
-    db_session.add_all([admin, setter, student, legacy_user])
+    db_session.add_all([super_admin, admin, setter, student, legacy_user])
     db_session.commit()
     return {
+        "super_admin": super_admin,
         "admin": admin,
         "setter": setter,
         "student": student,
@@ -149,7 +156,7 @@ def test_admin_list_search_filter_and_update_roles_with_safeguards(
     list_res = client.get("/api/admin/users", headers=admin_headers)
     assert list_res.status_code == 200
     body = list_res.json()
-    assert body["total"] == 4
+    assert body["total"] == 5
     for item in body["items"]:
         assert "password_hash" not in item
 
@@ -179,6 +186,22 @@ def test_admin_list_search_filter_and_update_roles_with_safeguards(
     )
     assert self_downgrade.status_code == 400
 
+    # Admin cannot modify SUPER_ADMIN
+    modify_super = client.patch(
+        f"/api/admin/users/{users['super_admin'].id}/role",
+        json={"role": "STUDENT"},
+        headers=admin_headers,
+    )
+    assert modify_super.status_code == 403
+
+    # Admin cannot assign SUPER_ADMIN via API
+    assign_super = client.patch(
+        f"/api/admin/users/{users['student'].id}/role",
+        json={"role": "SUPER_ADMIN"},
+        headers=admin_headers,
+    )
+    assert assign_super.status_code == 422
+
     # Promote student01 to ADMIN -> takes effect immediately
     promote_res = client.patch(
         f"/api/admin/users/{users['student'].id}/role",
@@ -190,19 +213,35 @@ def test_admin_list_search_filter_and_update_roles_with_safeguards(
 
     # Newly promoted admin can access /api/admin/users immediately
     promoted_token = create_access_token(user=users["student"], settings=test_settings)
+    promoted_headers = {"Authorization": f"Bearer {promoted_token}"}
     assert (
-        client.get(
-            "/api/admin/users",
-            headers={"Authorization": f"Bearer {promoted_token}"},
-        ).status_code
-        == 200
+        client.get("/api/admin/users", headers=promoted_headers).status_code == 200
     )
 
-    # Demote first admin using second admin -> succeeds while >= 2 admins exist
+    # Ordinary ADMIN cannot downgrade another ADMIN -> 403 Forbidden
+    admin_demote_other = client.patch(
+        f"/api/admin/users/{users['admin'].id}/role",
+        json={"role": "SETTER"},
+        headers=promoted_headers,
+    )
+    assert admin_demote_other.status_code == 403
+
+    # SUPER_ADMIN can access /api/admin/users, cannot self-downgrade, and can demote an ADMIN
+    super_token = create_access_token(user=users["super_admin"], settings=test_settings)
+    super_headers = {"Authorization": f"Bearer {super_token}"}
+    assert client.get("/api/admin/users", headers=super_headers).status_code == 200
+
+    super_self_downgrade = client.patch(
+        f"/api/admin/users/{users['super_admin'].id}/role",
+        json={"role": "ADMIN"},
+        headers=super_headers,
+    )
+    assert super_self_downgrade.status_code == 400
+
     demote_first = client.patch(
         f"/api/admin/users/{users['admin'].id}/role",
         json={"role": "SETTER"},
-        headers={"Authorization": f"Bearer {promoted_token}"},
+        headers=super_headers,
     )
     assert demote_first.status_code == 200
     assert demote_first.json()["role"] == "SETTER"

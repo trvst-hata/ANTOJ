@@ -52,7 +52,7 @@ def update_user_role(
     target_user_id: int,
     new_role: str,
 ) -> AdminUserResponse:
-    """Update a target user's role while protecting against self-lockout and last-admin removal."""
+    """Update a target user's role while enforcing SUPER_ADMIN > ADMIN > SETTER > STUDENT hierarchy."""
     target_user = db.get(User, target_user_id)
     if target_user is None:
         raise HTTPException(
@@ -60,28 +60,27 @@ def update_user_role(
             detail="User not found.",
         )
 
+    actor_role = admin_user.role.strip().upper()
+    target_role = target_user.role.strip().upper()
     normalized_new_role = new_role.strip().upper()
 
-    if target_user.id == admin_user.id and normalized_new_role != "ADMIN":
+    if target_user.id == admin_user.id and normalized_new_role != actor_role:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Administrators cannot downgrade their own role.",
         )
 
-    if target_user.role.upper() == "ADMIN" and normalized_new_role != "ADMIN":
-        admin_count = int(
-            db.scalar(
-                select(func.count())
-                .select_from(User)
-                .where(func.upper(User.role) == "ADMIN")
-            )
-            or 0
+    if target_role == "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot modify a super administrator account.",
         )
-        if admin_count <= 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot remove the last administrator account.",
-            )
+
+    if target_role == "ADMIN" and actor_role != "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only super administrators can modify another administrator's role.",
+        )
 
     target_user.role = normalized_new_role
     db.commit()

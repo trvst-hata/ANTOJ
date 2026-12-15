@@ -1,4 +1,4 @@
-export type UserRole = 'USER' | 'STUDENT' | 'SETTER' | 'ADMIN';
+export type UserRole = 'USER' | 'STUDENT' | 'SETTER' | 'ADMIN' | 'SUPER_ADMIN';
 
 export type Verdict = 'PENDING' | 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
 

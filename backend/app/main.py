@@ -1,7 +1,8 @@
 """FastAPI application entrypoint for the ANTOJ backend."""
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
@@ -32,6 +33,13 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(SQLAlchemyError)
+    def sqlalchemy_exception_handler(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Dịch vụ cơ sở dữ liệu tạm thời không khả dụng."},
+        )
 
     @app.get("/health", tags=["health"])
     def health_check(

@@ -19,7 +19,8 @@ function isUserRole(value: unknown): value is UserRole {
     value === 'USER' ||
     value === 'STUDENT' ||
     value === 'SETTER' ||
-    value === 'ADMIN'
+    value === 'ADMIN' ||
+    value === 'SUPER_ADMIN'
   );
 }
 

@@ -1,6 +1,7 @@
 import type { UserRole } from './auth';
 
 export type AssignableRole = 'ADMIN' | 'SETTER' | 'STUDENT';
+export type AdminRoleFilter = AssignableRole | 'SUPER_ADMIN' | 'ALL';
 
 export interface AdminUser {
   id: number;
@@ -18,5 +19,5 @@ export interface AdminUserListResponse {
 
 export interface AdminUserQueryParams {
   search?: string;
-  role?: AssignableRole | 'ALL';
+  role?: AdminRoleFilter;
 }

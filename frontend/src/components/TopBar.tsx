@@ -35,7 +35,8 @@ export function TopBar() {
               Bài tập
             </Link>
 
-            {status === 'authenticated' && user?.role === 'ADMIN' && (
+            {status === 'authenticated' &&
+              (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && (
               <Link
                 to="/admin/users"
                 className={cn(

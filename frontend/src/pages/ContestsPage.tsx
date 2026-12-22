@@ -1,53 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, Clock, Trophy, Users, ArrowRight } from 'lucide-react';
-import { TopBar } from '../components/TopBar';
-
-type ContestStatus = 'RUNNING' | 'UPCOMING' | 'ENDED';
-
-interface Contest {
-  id: string;
-  title: string;
-  description: string;
-  startTime: string;
-  durationMinutes: number;
-  problemCount: number;
-  participants: number;
-  status: ContestStatus;
-}
-
-const MOCK_CONTESTS: Contest[] = [
-  {
-    id: 'antoj-weekly-01',
-    title: 'ANTOJ Weekly Contest #1 - Thuật toán cơ bản',
-    description: 'Kỳ thi luyện tập cấu trúc dữ liệu và giải thuật dành cho sinh viên.',
-    startTime: '16/12/2026 19:30',
-    durationMinutes: 120,
-    problemCount: 4,
-    participants: 48,
-    status: 'RUNNING',
-  },
-  {
-    id: 'hue-icpc-warmup',
-    title: 'Hue University ICPC Warm-up 2026',
-    description: 'Thi thử theo thể thức ICPC tính điểm và thời gian phạt (Penalty).',
-    startTime: '20/12/2026 08:00',
-    durationMinutes: 180,
-    problemCount: 6,
-    participants: 92,
-    status: 'UPCOMING',
-  },
-  {
-    id: 'intro-cpp-contest',
-    title: 'Kỳ thi Nhập môn Lập trình C++/Python',
-    description: 'Tổng hợp các bài tập vòng lặp, mảng và xử lý chuỗi.',
-    startTime: '10/12/2026 14:00',
-    durationMinutes: 90,
-    problemCount: 3,
-    participants: 115,
-    status: 'ENDED',
-  },
-];
+import { MOCK_CONTESTS, type ContestStatus } from '../mocks/contestData';
 
 export function ContestsPage() {
   const [filter, setFilter] = useState<'ALL' | ContestStatus>('ALL');
@@ -86,46 +40,63 @@ export function ContestsPage() {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <TopBar />
-      <main className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-2xl font-bold flex items-center gap-2">
-              <Trophy className="w-6 h-6 text-amber-500" />
-              Kỳ thi lập trình (Contests)
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Tham gia tranh tài giải thuật và theo dõi thứ hạng trực tiếp
-            </p>
-          </div>
+  const formatDate = (iso: string) =>
+    new Date(iso).toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
 
-          <div className="flex gap-2 bg-muted p-1 rounded-lg">
-            {[
-              { key: 'ALL', label: 'Tất cả' },
-              { key: 'RUNNING', label: 'Đang diễn ra' },
-              { key: 'UPCOMING', label: 'Sắp diễn ra' },
-              { key: 'ENDED', label: 'Đã kết thúc' },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setFilter(tab.key as 'ALL' | ContestStatus)}
-                className={`px-3 py-1.5 text-sm font-medium rounded-md transition ${
-                  filter === tab.key
-                    ? 'bg-background shadow text-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+  return (
+    <main className="max-w-5xl mx-auto px-4 py-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Trophy className="w-6 h-6 text-amber-500" />
+            Kỳ thi lập trình (Contests)
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Tham gia tranh tài giải thuật và theo dõi thứ hạng trực tiếp
+          </p>
         </div>
 
+        <div className="flex gap-2 bg-muted p-1 rounded-lg">
+          {[
+            { key: 'ALL', label: 'Tất cả' },
+            { key: 'RUNNING', label: 'Đang diễn ra' },
+            { key: 'UPCOMING', label: 'Sắp diễn ra' },
+            { key: 'ENDED', label: 'Đã kết thúc' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilter(tab.key as 'ALL' | ContestStatus)}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md transition ${
+                filter === tab.key
+                  ? 'bg-background shadow text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {filteredContests.length === 0 ? (
+        <div className="p-10 text-center rounded-xl border bg-card text-muted-foreground">
+          Không có kỳ thi nào trong mục này.
+        </div>
+      ) : (
         <div className="grid gap-4">
           {filteredContests.map((contest) => {
             const isRegistered = registeredIds.includes(contest.id);
+            const displayParticipants =
+              contest.participants +
+              (isRegistered && contest.id !== 'antoj-weekly-01' ? 1 : 0);
+
             return (
               <div
                 key={contest.id}
@@ -144,21 +115,22 @@ export function ContestsPage() {
                   <p className="text-sm text-muted-foreground">{contest.description}</p>
                   <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground pt-1">
                     <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" /> Bắt đầu: {contest.startTime}
+                      <Calendar className="w-3.5 h-3.5" /> Bắt đầu: {formatDate(contest.startTime)}
                     </span>
                     <span className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" /> Thời lượng: {contest.durationMinutes} phút
                     </span>
                     <span className="flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5" /> {contest.participants} thí sinh
+                      <Users className="w-3.5 h-3.5" /> {displayParticipants} thí sinh
                     </span>
-                    <span>• {contest.problemCount} bài tập</span>
+                    <span>• {contest.problems.length} bài tập</span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
                   {contest.status === 'UPCOMING' && !isRegistered && (
                     <button
+                      type="button"
                       onClick={() => handleRegister(contest.id)}
                       className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition"
                     >
@@ -172,14 +144,15 @@ export function ContestsPage() {
                     to={`/contests/${contest.id}`}
                     className="px-4 py-2 rounded-lg border bg-secondary text-secondary-foreground text-sm font-medium flex items-center gap-1.5 hover:bg-secondary/80 transition"
                   >
-                    Vào kỳ thi <ArrowRight className="w-4 h-4" />
+                    {contest.status === 'ENDED' ? 'Xem lại' : 'Vào kỳ thi'}
+                    <ArrowRight className="w-4 h-4" />
                   </Link>
                 </div>
               </div>
             );
           })}
         </div>
-      </main>
-    </div>
+      )}
+    </main>
   );
 }

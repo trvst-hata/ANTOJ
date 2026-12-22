@@ -28,12 +28,24 @@ export function TopBar() {
               className={cn(
                 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
                 isProblemsActive
+                const isContestsActive = location.pathname.startsWith('/contests');
                   ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
               )}
             >
               Bài tập
             </Link>
+            <Link
+          to="/contests"
+          className={cn(
+            'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+            isContestsActive
+              ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+          )}
+        >
+          Kỳ thi
+        </Link>
 
             {status === 'authenticated' && user?.role === 'ADMIN' && (
               <Link

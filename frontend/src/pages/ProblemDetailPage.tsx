@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Editor from '@monaco-editor/react';
+import Editor, { type Monaco } from '@monaco-editor/react';
 import { Check, Copy, Play, RotateCcw, RotateCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -57,6 +57,24 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 `,
+};
+
+const LANGUAGE_EDITOR_META: Record<
+  SupportedLanguage,
+  { monacoLanguage: string; fileName: string }
+> = {
+  cpp: { monacoLanguage: 'cpp', fileName: 'solution.cpp' },
+  python: { monacoLanguage: 'python', fileName: 'solution.py' },
+};
+
+const EDITOR_OPTIONS = {
+  minimap: { enabled: false },
+  fontSize: 13,
+  fontFamily: '"JetBrains Mono", monospace',
+  fontLigatures: true,
+  tabSize: 4,
+  scrollBeyondLastLine: false,
+  automaticLayout: true,
 };
 
 const POLL_INTERVAL_MS = 1500;
@@ -120,6 +138,46 @@ export function ProblemDetailPage() {
 
   const pollTimerRef = useRef<number | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
+  const monacoRef = useRef<Monaco | null>(null);
+  const languageRef = useRef<SupportedLanguage>(language);
+  languageRef.current = language;
+
+  const handleEditorMount = useCallback((_editor: unknown, monaco: Monaco) => {
+    monacoRef.current = monaco;
+  }, []);
+
+  const handleEditorChange = useCallback((value: string | undefined) => {
+    const activeLanguage = languageRef.current;
+    setCodeByLanguage((prev) => ({
+      ...prev,
+      [activeLanguage]: value ?? '',
+    }));
+  }, []);
+
+  const handleLanguageChange = useCallback((value: string) => {
+    if (value === 'cpp' || value === 'python') {
+      setLanguage(value);
+    }
+  }, []);
+
+  const problemCode = problem?.code ?? null;
+
+  useEffect(() => {
+    if (!problemCode) return;
+    const problemPrefix = `file:///${encodeURIComponent(problemCode)}/`;
+    return () => {
+      const monaco = monacoRef.current;
+      if (!monaco) return;
+      for (const model of monaco.editor.getModels()) {
+        if (
+          model.uri.toString().startsWith(problemPrefix) &&
+          !model.isDisposed()
+        ) {
+          model.dispose();
+        }
+      }
+    };
+  }, [problemCode]);
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -402,7 +460,7 @@ export function ProblemDetailPage() {
               <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Mô tả đề bài
               </h2>
-              <p className="whitespace-pre-line">{problem.description}</p>
+              <p className="whitespace-pre-wrap">{problem.description}</p>
             </div>
 
             {problem.input_format && (
@@ -410,7 +468,7 @@ export function ProblemDetailPage() {
                 <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Định dạng Input
                 </h2>
-                <p className="whitespace-pre-line">{problem.input_format}</p>
+                <p className="whitespace-pre-wrap">{problem.input_format}</p>
               </div>
             )}
 
@@ -419,7 +477,7 @@ export function ProblemDetailPage() {
                 <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Định dạng Output
                 </h2>
-                <p className="whitespace-pre-line">{problem.output_format}</p>
+                <p className="whitespace-pre-wrap">{problem.output_format}</p>
               </div>
             )}
 
@@ -428,7 +486,7 @@ export function ProblemDetailPage() {
                 <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Ràng buộc
                 </h2>
-                <p className="font-mono text-xs whitespace-pre-line text-slate-700">
+                <p className="font-mono text-xs whitespace-pre-wrap text-slate-700">
                   {problem.constraints}
                 </p>
               </div>
@@ -489,7 +547,7 @@ export function ProblemDetailPage() {
                             )}
                           </Button>
                         </div>
-                        <pre className="overflow-x-auto rounded border border-slate-200 bg-slate-100 p-2.5 font-mono text-xs text-slate-900">
+                        <pre className="min-h-[2.25rem] overflow-x-auto rounded border border-slate-200 bg-slate-100 p-2.5 font-mono text-xs text-slate-900">
                           {tc.input_data}
                         </pre>
                       </div>
@@ -524,7 +582,7 @@ export function ProblemDetailPage() {
                             )}
                           </Button>
                         </div>
-                        <pre className="overflow-x-auto rounded border border-slate-200 bg-slate-100 p-2.5 font-mono text-xs text-slate-900">
+                        <pre className="min-h-[2.25rem] overflow-x-auto rounded border border-slate-200 bg-slate-100 p-2.5 font-mono text-xs text-slate-900">
                           {tc.expected_output}
                         </pre>
                       </div>
@@ -544,9 +602,7 @@ export function ProblemDetailPage() {
             <Select
               value={language}
               disabled={isBusy}
-              onValueChange={(value) =>
-                setLanguage(value as SupportedLanguage)
-              }
+              onValueChange={handleLanguageChange}
             >
               <SelectTrigger
                 aria-label="Chọn ngôn ngữ lập trình"
@@ -594,24 +650,19 @@ export function ProblemDetailPage() {
         <div className="min-h-[320px] flex-1">
           <Editor
             height="100%"
-            language={language}
+            path={`file:///${encodeURIComponent(problem.code)}/${LANGUAGE_EDITOR_META[language].fileName}`}
+            language={LANGUAGE_EDITOR_META[language].monacoLanguage}
             value={codeByLanguage[language]}
             theme="vs"
-            onChange={(value) => {
-              setCodeByLanguage((prev) => ({
-                ...prev,
-                [language]: value ?? '',
-              }));
-            }}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 13,
-              fontFamily: '"JetBrains Mono", monospace',
-              fontLigatures: true,
-              tabSize: 4,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-            }}
+            saveViewState
+            loading={
+              <div className="flex h-full items-center justify-center text-sm text-slate-500">
+                Đang tải trình soạn thảo...
+              </div>
+            }
+            onMount={handleEditorMount}
+            onChange={handleEditorChange}
+            options={EDITOR_OPTIONS}
           />
         </div>
 

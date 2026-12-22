@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.security import is_admin_role
 from app.models.problem import Problem
 from app.models.test_case import TestCase
 from app.models.user import User
@@ -26,7 +27,7 @@ def list_public_problems(
     page_size: int = 20,
 ) -> ProblemListResponse:
     """Return paginated public problems filtered by keyword and difficulty."""
-    filters = [Problem.is_public.is_(True)]
+    filters = [Problem.is_public == True]
 
     if search:
         cleaned = search.strip().lower()
@@ -93,7 +94,7 @@ def get_problem_detail(
             detail="Problem not found.",
         )
 
-    is_admin = current_user is not None and current_user.role.upper() == "ADMIN"
+    is_admin = current_user is not None and is_admin_role(current_user.role)
     if not problem.is_public and not is_admin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -102,7 +103,7 @@ def get_problem_detail(
 
     samples = db.scalars(
         select(TestCase)
-        .where(TestCase.problem_id == problem.id, TestCase.is_sample.is_(True))
+        .where(TestCase.problem_id == problem.id, TestCase.is_sample == True) 
         .order_by(TestCase.order_index.asc(), TestCase.id.asc())
     ).all()
 

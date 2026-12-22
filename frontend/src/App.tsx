@@ -6,10 +6,13 @@ import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminUsersPage } from './pages/AdminUsersPage';
+import { ContestDetailPage } from './pages/ContestDetailPage';
+import { ContestsPage } from './pages/ContestsPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
-import { ContestsPage } from './pages/ContestsPage';
-import { ContestDetailPage } from './pages/ContestDetailPage';
+import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
+import { SubmissionsPage } from './pages/SubmissionsPage';
+
 function AppRoutes() {
   const { status } = useAuth();
 
@@ -55,8 +58,28 @@ function AppRoutes() {
       />
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
-      <Route path="/contests" element={<ContestsPage/>} />
-      <Route path="/contests/:contestId" element={<ContestDetailPage/>} />
+      <Route path="/contests" element={<ContestsPage />} />
+      <Route path="/contests/:contestId" element={<ContestDetailPage />} />
+      <Route
+        path="/submissions"
+        element={
+          isAuthenticated ? (
+            <SubmissionsPage />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
+      <Route
+        path="/submissions/:id"
+        element={
+          isAuthenticated ? (
+            <SubmissionDetailPage />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
       <Route
         path="/admin/users"
         element={

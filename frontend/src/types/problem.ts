@@ -62,16 +62,65 @@ export interface SubmissionCreateResult {
   queue_name: string;
 }
 
+export interface SubmissionTestResult {
+  id: number;
+  test_case_id: number;
+  order_index: number;
+  is_sample: boolean;
+  status: string;
+  passed: boolean;
+  execution_time_ms: number | null;
+  memory_kb: number | null;
+  input_data: string | null;
+  expected_output: string | null;
+  actual_output: string | null;
+}
+
+export interface SubmissionSummary {
+  id: number;
+  submission_id: number;
+  problem_id: number;
+  problem_code: string;
+  problem_title: string;
+  language: SupportedLanguage;
+  status: SubmissionStatus | string;
+  verdict: JudgeVerdict | null;
+  execution_time_ms: number | null;
+  memory_kb: number | null;
+  passed_test_cases: number;
+  total_test_cases: number;
+  created_at: string;
+}
+
+export interface SubmissionListResponse {
+  items: SubmissionSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface SubmissionQueryParams {
+  problem_id?: number;
+  page?: number;
+  page_size?: number;
+}
+
 export interface SubmissionDetail {
   id: number;
   submission_id: number;
   user_id: number;
   problem_id: number;
+  problem_code?: string;
+  problem_title?: string;
   language: SupportedLanguage;
   source_code: string;
   status: SubmissionStatus | string;
   verdict: JudgeVerdict | null;
   execution_time_ms: number | null;
   memory_kb: number | null;
+  passed_test_cases?: number;
+  total_test_cases?: number;
+  test_results?: SubmissionTestResult[];
   created_at: string;
 }

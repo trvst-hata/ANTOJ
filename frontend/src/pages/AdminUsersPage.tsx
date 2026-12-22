@@ -24,7 +24,11 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
 import { fetchAdminUsers, updateAdminUserRole } from '@/services/adminService';
-import type { AdminUser, AssignableRole } from '@/types/admin';
+import type {
+  AdminRoleFilter,
+  AdminUser,
+  AssignableRole,
+} from '@/types/admin';
 import type { UserRole } from '@/types/auth';
 
 function toAssignableRole(role: UserRole): AssignableRole {
@@ -36,7 +40,8 @@ function toAssignableRole(role: UserRole): AssignableRole {
 
 function roleBadgeVariant(
   role: UserRole,
-): 'default' | 'warning' | 'secondary' {
+): 'default' | 'warning' | 'secondary' | 'violet' {
+  if (role === 'SUPER_ADMIN') return 'violet';
   if (role === 'ADMIN') return 'default';
   if (role === 'SETTER') return 'warning';
   return 'secondary';
@@ -49,11 +54,12 @@ function roleDisplayLabel(role: UserRole): string {
 
 export function AdminUsersPage() {
   const { user: currentUser } = useAuth();
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
+  const isAdmin = currentUser?.role === 'ADMIN' || isSuperAdmin;
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<AssignableRole | 'ALL'>('ALL');
+  const [roleFilter, setRoleFilter] = useState<AdminRoleFilter>('ALL');
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -141,11 +147,15 @@ export function AdminUsersPage() {
       if (error instanceof ApiError) {
         const detailLower = (error.detail ?? error.message).toLowerCase();
         if (detailLower.includes('own role')) {
-          message = 'Không thể tự hạ quyền tài khoản Admin đang đăng nhập.';
+          message = 'Không thể tự hạ quyền tài khoản đang đăng nhập.';
+        } else if (detailLower.includes('super administrator')) {
+          message = 'Không thể chỉnh sửa tài khoản Super Admin.';
+        } else if (detailLower.includes('another administrator')) {
+          message = 'Chỉ Super Admin mới có thể thay đổi vai trò của Admin khác.';
         } else if (detailLower.includes('last administrator')) {
           message = 'Không thể xóa quyền Admin cuối cùng của hệ thống.';
         } else if (error.status === 403) {
-          message = 'Bạn không có quyền Admin để thực hiện thao tác này.';
+          message = 'Bạn không có đủ quyền để thực hiện thao tác này.';
         } else {
           message = error.message;
         }
@@ -171,7 +181,7 @@ export function AdminUsersPage() {
           <AlertDescription className="mt-1 space-y-3">
             <p>
               Trang quản lý tài khoản và phân quyền chỉ dành cho tài khoản có
-              vai trò <strong>ADMIN</strong>.
+              vai trò <strong>ADMIN</strong> hoặc <strong>SUPER_ADMIN</strong>.
             </p>
             <Button asChild variant="outline" size="sm">
               <Link to="/problems">Quay lại Danh sách bài tập</Link>
@@ -224,7 +234,7 @@ export function AdminUsersPage() {
               <Select
                 value={roleFilter}
                 onValueChange={(value) =>
-                  setRoleFilter(value as AssignableRole | 'ALL')
+                  setRoleFilter(value as AdminRoleFilter)
                 }
               >
                 <SelectTrigger aria-label="Lọc theo vai trò">
@@ -232,6 +242,7 @@ export function AdminUsersPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">Tất cả vai trò</SelectItem>
+                  <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
                   <SelectItem value="ADMIN">Admin</SelectItem>
                   <SelectItem value="SETTER">Setter</SelectItem>
                   <SelectItem value="STUDENT">Student</SelectItem>
@@ -343,9 +354,13 @@ export function AdminUsersPage() {
                     const draftRole =
                       pendingRoles[item.id] ?? currentAssignable;
                     const isSelf = item.id === currentUser?.id;
+                    const isTargetSuperAdmin = item.role === 'SUPER_ADMIN';
+                    const isBlockedAdminTarget =
+                      item.role === 'ADMIN' && !isSuperAdmin;
+                    const isProtectedTarget =
+                      isSelf || isTargetSuperAdmin || isBlockedAdminTarget;
                     const isSaving = savingUserId === item.id;
                     const isDirty = draftRole !== currentAssignable;
-                    const isSelfDowngrade = isSelf && draftRole !== 'ADMIN';
 
                     return (
                       <TableRow key={item.id}>
@@ -376,41 +391,54 @@ export function AdminUsersPage() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Select
-                              value={draftRole}
-                              disabled={isSaving || isSelf}
-                              onValueChange={(value) =>
-                                setPendingRoles((prev) => ({
-                                  ...prev,
-                                  [item.id]: value as AssignableRole,
-                                }))
+                          {isTargetSuperAdmin ? (
+                            <span className="text-xs font-medium text-slate-500">
+                              Toàn quyền (khóa)
+                            </span>
+                          ) : (
+                            <div
+                              className="flex items-center gap-2"
+                              title={
+                                isBlockedAdminTarget
+                                  ? 'Chỉ Super Admin mới có thể thay đổi vai trò của Admin khác'
+                                  : undefined
                               }
                             >
-                              <SelectTrigger
-                                aria-label={`Chọn vai trò cho ${item.username}`}
-                                className="h-8 w-32 text-xs"
+                              <Select
+                                value={draftRole}
+                                disabled={isSaving || isProtectedTarget}
+                                onValueChange={(value) =>
+                                  setPendingRoles((prev) => ({
+                                    ...prev,
+                                    [item.id]: value as AssignableRole,
+                                  }))
+                                }
                               >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="ADMIN">Admin</SelectItem>
-                                <SelectItem value="SETTER">Setter</SelectItem>
-                                <SelectItem value="STUDENT">Student</SelectItem>
-                              </SelectContent>
-                            </Select>
+                                <SelectTrigger
+                                  aria-label={`Chọn vai trò cho ${item.username}`}
+                                  className="h-8 w-32 text-xs"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="ADMIN">Admin</SelectItem>
+                                  <SelectItem value="SETTER">Setter</SelectItem>
+                                  <SelectItem value="STUDENT">Student</SelectItem>
+                                </SelectContent>
+                              </Select>
 
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={
-                                isSaving || !isDirty || isSelfDowngrade
-                              }
-                              onClick={() => void handleSaveRole(item)}
-                            >
-                              {isSaving ? 'Đang lưu...' : 'Lưu'}
-                            </Button>
-                          </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={
+                                  isSaving || !isDirty || isProtectedTarget
+                                }
+                                onClick={() => void handleSaveRole(item)}
+                              >
+                                {isSaving ? 'Đang lưu...' : 'Lưu'}
+                              </Button>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

@@ -15,6 +15,12 @@ from app.models.user import User
 
 MAX_BCRYPT_PASSWORD_BYTES = 72
 BCRYPT_ROUNDS = 12
+ADMIN_ROLES = frozenset({"ADMIN", "SUPER_ADMIN"})
+
+
+def is_admin_role(role: str | None) -> bool:
+    """Return True if the role has administrative privileges (ADMIN or SUPER_ADMIN)."""
+    return bool(role and role.strip().upper() in ADMIN_ROLES)
 
 
 def hash_password(plain_password: str) -> str:
@@ -215,8 +221,8 @@ def get_optional_bearer_user(
 def require_admin_user(
     current_user: User = Depends(require_bearer_user),
 ) -> User:
-    """Require an authenticated user with the ADMIN role."""
-    if current_user.role.upper() != "ADMIN":
+    """Require an authenticated user with the ADMIN or SUPER_ADMIN role."""
+    if not is_admin_role(current_user.role):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges required.",

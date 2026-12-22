@@ -1,6 +1,6 @@
 """Submission API endpoints for creating and inspecting judge submissions."""
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from redis import Redis
 from sqlalchemy.orm import Session
 
@@ -13,8 +13,13 @@ from app.schemas.submission import (
     SubmissionCreateRequest,
     SubmissionCreateResponse,
     SubmissionDetailResponse,
+    SubmissionListResponse,
 )
-from app.services.submission_service import create_submission, get_submission_detail
+from app.services.submission_service import (
+    create_submission,
+    get_submission_detail,
+    list_my_submissions,
+)
 
 router = APIRouter(prefix="/api/submissions", tags=["submissions"])
 
@@ -22,6 +27,29 @@ router = APIRouter(prefix="/api/submissions", tags=["submissions"])
 def get_redis(settings: Settings = Depends(get_settings)) -> Redis:
     """Provide the Redis client dependency for request handlers."""
     return get_redis_client(settings)
+
+
+@router.get(
+    "",
+    response_model=SubmissionListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List current user's submission history",
+)
+def read_my_submissions(
+    problem_id: int | None = Query(default=None, gt=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SubmissionListResponse:
+    """Return paginated submissions belonging strictly to the authenticated user."""
+    return list_my_submissions(
+        db=db,
+        current_user=current_user,
+        problem_id=problem_id,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post(
@@ -51,11 +79,16 @@ def submit_solution(
     "/{submission_id}",
     response_model=SubmissionDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Get submission status and details",
+    summary="Get submission status, source code, and per-test-case details",
 )
 def read_submission(
     submission_id: int = Path(..., gt=0, description="Submission ID"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> SubmissionDetailResponse:
-    """Retrieve the current judging status, verdict, and metrics of a submission."""
-    return get_submission_detail(db=db, submission_id=submission_id)
+    """Retrieve a submission owned by the current user (or any submission for admins)."""
+    return get_submission_detail(
+        db=db,
+        submission_id=submission_id,
+        current_user=current_user,
+    )

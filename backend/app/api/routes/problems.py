@@ -1,83 +1,51 @@
-"""Problem listing, filtering, and detail endpoints."""
-
-from fastapi import APIRouter, Depends, Path, Query, status
-from sqlalchemy.orm import Session
-
-from app.core.security import get_optional_bearer_user
-from app.db.session import get_db
-from app.models.user import User
-from app.schemas.problem import (
-    ProblemDetailResponse,
-    ProblemDifficulty,
-    ProblemListResponse,
-)
-from app.services.problem_service import get_problem_detail, list_public_problems
-
-router = APIRouter(prefix="/api/problems", tags=["problems"])
-
-
-@router.get(
-    "",
-    response_model=ProblemListResponse,
-    status_code=status.HTTP_200_OK,
-    summary="List and filter public problems",
-)
-def read_problems(
-    search: str | None = Query(default=None, max_length=100),
-    difficulty: ProblemDifficulty | None = Query(default=None),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
-) -> ProblemListResponse:
-    """Return paginated public problems filtered by keyword and difficulty."""
-    return list_public_problems(
-        db,
-        search=search,
-        difficulty=difficulty,
-        page=page,
-        page_size=page_size,
-    )
-
-
-@router.get(
-    "/{problem_ref}",
-    response_model=ProblemDetailResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Get problem detail and sample test cases",
-)
-def read_problem_detail(
-    problem_ref: str = Path(..., min_length=1, max_length=50),
-    db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_bearer_user),
-) -> ProblemDetailResponse:
-    """Return full problem specification and sample test cases without exposing hidden tests."""
-    return get_problem_detail(
-        db,
-        problem_ref=problem_ref,
-        current_user=current_user,
-    )
+"""Problem listing, filtering, detail, management, and test case endpoints."""
 
 import io
 import os
 import zipfile
-from pathlib import Path
+from pathlib import Path as FilePath
 
-from fastapi import File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, UploadFile, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin_or_setter
+from app.core.security import get_optional_bearer_user
+from app.db.session import get_db
 from app.models.problem import Problem
 from app.models.test_case import TestCase
+from app.models.user import User
 from app.schemas.problem import (
     ProblemCreateRequest,
+    ProblemDetailResponse,
+    ProblemDifficulty,
+    ProblemListResponse,
     ProblemManageResponse,
     ProblemUpdateRequest,
     TestCaseManageResponse,
     TestCaseUploadResponse,
 )
+from app.services.problem_service import get_problem_detail, list_public_problems
 
-MAX_SINGLE_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
-MAX_ZIP_SIZE = 20 * 1024 * 1024  # 20 MB
+router = APIRouter(prefix="/api/problems", tags=["problems"])
+
+MAX_SINGLE_FILE_SIZE = 5 * 1024 * 1024       # 5 MB
+MAX_ZIP_SIZE = 20 * 1024 * 1024               # 20 MB
+MAX_ZIP_EXTRACTED_BYTES = 50 * 1024 * 1024  # 50 MB tổng sau giải nén
+MAX_ZIP_ENTRIES = 500                       # tối đa số entry trong file zip
+
+
+def _commit_or_409(db: Session, detail: str) -> None:
+    """Commit transaction and translate SQLAlchemy IntegrityError into 409 Conflict."""
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        )
 
 
 def _get_problem_by_id_or_404(db: Session, problem_id: int) -> Problem:
@@ -155,6 +123,11 @@ def _extract_io_pairs(files: list[UploadFile]) -> list[tuple[str, str, str]]:
         content = upload.file.read()
 
         if fname.lower().endswith(".zip"):
+            if len(content) == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"File nén '{fname}' rỗng.",
+                )
             if len(content) > MAX_ZIP_SIZE:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -162,10 +135,23 @@ def _extract_io_pairs(files: list[UploadFile]) -> list[tuple[str, str, str]]:
                 )
             try:
                 with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
-                    for info in zf.infolist():
+                    infos = zf.infolist()
+                    if not infos:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"File nén '{fname}' không chứa tệp nào.",
+                        )
+                    if len(infos) > MAX_ZIP_ENTRIES:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"File nén '{fname}' vượt quá số lượng tệp tối đa ({MAX_ZIP_ENTRIES}).",
+                        )
+
+                    total_extracted = 0
+                    for info in infos:
                         if info.is_dir():
                             continue
-                        member_path = Path(info.filename)
+                        member_path = FilePath(info.filename)
                         if member_path.is_absolute() or ".." in member_path.parts:
                             raise HTTPException(
                                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -174,7 +160,19 @@ def _extract_io_pairs(files: list[UploadFile]) -> list[tuple[str, str, str]]:
                         inner_name = os.path.basename(info.filename)
                         if inner_name.startswith("._") or inner_name == ".DS_Store":
                             continue
-                        register_file(inner_name, zf.read(info.filename))
+
+                        total_extracted += info.file_size
+                        if (
+                            info.file_size > MAX_SINGLE_FILE_SIZE
+                            or total_extracted > MAX_ZIP_EXTRACTED_BYTES
+                        ):
+                            raise HTTPException(
+                                status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"File nén '{fname}' vượt quá giới hạn giải nén (nghi ngờ Zip Bomb).",
+                            )
+
+                        extracted_bytes = zf.read(info.filename)
+                        register_file(inner_name, extracted_bytes)
             except zipfile.BadZipFile:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -208,6 +206,48 @@ def _extract_io_pairs(files: list[UploadFile]) -> list[tuple[str, str, str]]:
     return result
 
 
+@router.get(
+    "",
+    response_model=ProblemListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List and filter public problems",
+)
+def read_problems(
+    search: str | None = Query(default=None, max_length=100),
+    difficulty: ProblemDifficulty | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> ProblemListResponse:
+    """Return paginated public problems filtered by keyword and difficulty."""
+    return list_public_problems(
+        db,
+        search=search,
+        difficulty=difficulty,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get(
+    "/{problem_ref}",
+    response_model=ProblemDetailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get problem detail and sample test cases",
+)
+def read_problem_detail(
+    problem_ref: str = Path(..., min_length=1, max_length=50),
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_bearer_user),
+) -> ProblemDetailResponse:
+    """Return full problem specification and sample test cases without exposing hidden tests."""
+    return get_problem_detail(
+        db,
+        problem_ref=problem_ref,
+        current_user=current_user,
+    )
+
+
 @router.post(
     "",
     response_model=ProblemManageResponse,
@@ -220,6 +260,13 @@ def create_problem_endpoint(
     current_user: User = Depends(require_admin_or_setter),
 ) -> Problem:
     clean_code = payload.code.strip()
+    clean_title = payload.title.strip()
+    if not clean_code or not clean_title:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mã bài tập và tiêu đề không được chỉ chứa khoảng trắng.",
+        )
+
     if db.query(Problem).filter(Problem.code == clean_code).first():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -228,7 +275,7 @@ def create_problem_endpoint(
 
     problem = Problem(
         code=clean_code,
-        title=payload.title.strip(),
+        title=clean_title,
         description=payload.description,
         input_format=payload.input_format,
         output_format=payload.output_format,
@@ -241,7 +288,7 @@ def create_problem_endpoint(
         created_by=current_user.id,
     )
     db.add(problem)
-    db.commit()
+    _commit_or_409(db, f"Không thể tạo bài tập do xung đột dữ liệu (mã '{clean_code}' hoặc contest_id).")
     db.refresh(problem)
     return problem
 
@@ -263,6 +310,11 @@ def update_problem_endpoint(
 
     if "code" in updates and updates["code"] is not None:
         clean_code = updates["code"].strip()
+        if not clean_code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mã bài tập không được chỉ chứa khoảng trắng.",
+            )
         dup = (
             db.query(Problem)
             .filter(Problem.code == clean_code, Problem.id != problem_id)
@@ -276,12 +328,18 @@ def update_problem_endpoint(
         updates["code"] = clean_code
 
     if "title" in updates and updates["title"] is not None:
-        updates["title"] = updates["title"].strip()
+        clean_title = updates["title"].strip()
+        if not clean_title:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tiêu đề bài tập không được chỉ chứa khoảng trắng.",
+            )
+        updates["title"] = clean_title
 
     for key, val in updates.items():
         setattr(problem, key, val)
 
-    db.commit()
+    _commit_or_409(db, "Không thể cập nhật bài tập do xung đột mã hoặc ràng buộc dữ liệu.")
     db.refresh(problem)
     return problem
 
@@ -298,7 +356,7 @@ def delete_problem_endpoint(
 ) -> dict[str, str]:
     problem = _get_problem_by_id_or_404(db, problem_id)
     db.delete(problem)
-    db.commit()
+    _commit_or_409(db, f"Không thể xóa bài tập id={problem_id} do đang có dữ liệu tham chiếu.")
     return {"message": f"Đã xóa bài tập id={problem_id} cùng toàn bộ Test Case liên quan."}
 
 
@@ -337,7 +395,7 @@ def upload_testcases_endpoint(
         db.add(tc)
         created_items.append(tc)
 
-    db.commit()
+    _commit_or_409(db, "Không thể lưu Test Case do xung đột dữ liệu.")
     for tc in created_items:
         db.refresh(tc)
 
@@ -393,7 +451,7 @@ def toggle_sample_testcase_endpoint(
         )
 
     tc.is_sample = (not tc.is_sample) if is_sample is None else is_sample
-    db.commit()
+    _commit_or_409(db, "Không thể cập nhật trạng thái Test Case do xung đột dữ liệu.")
     db.refresh(tc)
     return tc
 
@@ -422,5 +480,5 @@ def delete_testcase_endpoint(
         )
 
     db.delete(tc)
-    db.commit()
+    _commit_or_409(db, f"Không thể xóa Test Case id={testcase_id} do xung đột dữ liệu.")
     return {"message": f"Đã xóa Test Case id={testcase_id}."}

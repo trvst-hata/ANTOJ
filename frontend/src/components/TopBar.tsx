@@ -9,6 +9,7 @@ export function TopBar() {
   const location = useLocation();
 
   const isProblemsActive = location.pathname.startsWith('/problems');
+  const isSubmissionsActive = location.pathname.startsWith('/submissions');
   const isAdminActive = location.pathname.startsWith('/admin');
 
   return (
@@ -34,6 +35,20 @@ export function TopBar() {
             >
               Bài tập
             </Link>
+
+            {status === 'authenticated' && (
+              <Link
+                to="/submissions"
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                  isSubmissionsActive
+                    ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                )}
+              >
+                Lịch sử nộp bài
+              </Link>
+            )}
 
             {status === 'authenticated' &&
               (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && (

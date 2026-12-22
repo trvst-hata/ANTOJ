@@ -42,6 +42,50 @@ class SubmissionCreateResponse(BaseModel):
     queue_name: str
 
 
+class SubmissionTestResultResponse(BaseModel):
+    """Per-test-case execution result returned on submission detail."""
+
+    id: int
+    test_case_id: int
+    order_index: int
+    is_sample: bool
+    status: str
+    passed: bool
+    execution_time_ms: int | None = None
+    memory_kb: int | None = None
+    input_data: str | None = None
+    expected_output: str | None = None
+    actual_output: str | None = None
+
+
+class SubmissionSummaryResponse(BaseModel):
+    """Submission history item returned by GET /api/submissions."""
+
+    id: int
+    submission_id: int
+    problem_id: int
+    problem_code: str
+    problem_title: str
+    language: SupportedLanguage
+    status: str
+    verdict: SubmissionVerdict | None = None
+    execution_time_ms: int | None = None
+    memory_kb: int | None = None
+    passed_test_cases: int = 0
+    total_test_cases: int = 0
+    created_at: datetime
+
+
+class SubmissionListResponse(BaseModel):
+    """Paginated list of the current user's submissions."""
+
+    items: list[SubmissionSummaryResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 class SubmissionDetailResponse(BaseModel):
     """Detailed submission status and judge metrics returned by GET /api/submissions/{id}."""
 
@@ -49,12 +93,17 @@ class SubmissionDetailResponse(BaseModel):
     submission_id: int
     user_id: int
     problem_id: int
+    problem_code: str = ""
+    problem_title: str = ""
     language: SupportedLanguage
     source_code: str
     status: str
     verdict: SubmissionVerdict | None = None
     execution_time_ms: int | None = None
     memory_kb: int | None = None
+    passed_test_cases: int = 0
+    total_test_cases: int = 0
+    test_results: list[SubmissionTestResultResponse] = Field(default_factory=list)
     created_at: datetime
 
 

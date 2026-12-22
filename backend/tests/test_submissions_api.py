@@ -19,6 +19,8 @@ from app.db.session import get_db
 from app.main import create_app
 from app.models.problem import Problem
 from app.models.submission import Submission
+from app.models.submission_result import SubmissionResult
+from app.models.test_case import TestCase
 from app.models.user import User
 
 
@@ -286,6 +288,150 @@ class SubmissionsApiTests(unittest.TestCase):
     def test_get_submission_not_found(self) -> None:
         status_code, _ = self.request("GET", "/api/submissions/9999")
         self.assertEqual(status_code, 404)
+
+    def test_submission_history_isolation_and_hidden_test_masking(self) -> None:
+        with self.SessionTesting() as session:
+            other_user = User(
+                username="other_student",
+                email="other@antoj.local",
+                password_hash="hashed",
+                role="STUDENT",
+            )
+            admin_user = User(
+                username="admin_user",
+                email="admin@antoj.local",
+                password_hash="hashed",
+                role="ADMIN",
+            )
+            session.add_all([other_user, admin_user])
+            session.flush()
+
+            sample_tc = TestCase(
+                problem_id=1,
+                input_data="1 2",
+                expected_output="3",
+                is_sample=True,
+                order_index=1,
+            )
+            hidden_tc = TestCase(
+                problem_id=1,
+                input_data="100 200",
+                expected_output="300",
+                is_sample=False,
+                order_index=2,
+            )
+            session.add_all([sample_tc, hidden_tc])
+            session.flush()
+
+            sub_u1 = Submission(
+                user_id=1,
+                problem_id=1,
+                language="cpp",
+                source_code="int main(){return 0;}",
+                status="Completed",
+                verdict="WA",
+                execution_time_ms=15,
+                memory_kb=1024,
+            )
+            sub_u2 = Submission(
+                user_id=other_user.id,
+                problem_id=1,
+                language="python",
+                source_code="print(42)",
+                status="Completed",
+                verdict="AC",
+                execution_time_ms=30,
+                memory_kb=4096,
+            )
+            session.add_all([sub_u1, sub_u2])
+            session.flush()
+
+            session.add_all(
+                [
+                    SubmissionResult(
+                        submission_id=sub_u1.id,
+                        test_case_id=sample_tc.id,
+                        status="AC",
+                        execution_time_ms=10,
+                        actual_output="3",
+                    ),
+                    SubmissionResult(
+                        submission_id=sub_u1.id,
+                        test_case_id=hidden_tc.id,
+                        status="WA",
+                        execution_time_ms=15,
+                        actual_output="299",
+                    ),
+                ]
+            )
+            session.commit()
+            sub_u1_id = sub_u1.id
+            sub_u2_id = sub_u2.id
+            other_id = other_user.id
+            admin_id = admin_user.id
+
+        u1_token = create_access_token(user_id=1, secret_key=self.settings.jwt_secret_key)
+        u2_token = create_access_token(user_id=other_id, secret_key=self.settings.jwt_secret_key)
+        admin_token = create_access_token(user_id=admin_id, secret_key=self.settings.jwt_secret_key)
+
+        # User 1 sees only own submissions with passed/total counts
+        list_status, list_body = self.request(
+            "GET",
+            "/api/submissions",
+            headers={"Authorization": f"Bearer {u1_token}"},
+        )
+        self.assertEqual(list_status, 200)
+        self.assertEqual(list_body["total"], 1)
+        item = list_body["items"][0]
+        self.assertEqual(item["submission_id"], sub_u1_id)
+        self.assertEqual(item["problem_code"], "APLUSB")
+        self.assertEqual(item["problem_title"], "A + B")
+        self.assertEqual(item["passed_test_cases"], 1)
+        self.assertEqual(item["total_test_cases"], 2)
+
+        # Owner sees full code and sample I/O, while hidden test I/O is masked
+        det_status, det_body = self.request(
+            "GET",
+            f"/api/submissions/{sub_u1_id}",
+            headers={"Authorization": f"Bearer {u1_token}"},
+        )
+        self.assertEqual(det_status, 200)
+        self.assertEqual(det_body["source_code"], "int main(){return 0;}")
+        self.assertEqual(len(det_body["test_results"]), 2)
+        tc1, tc2 = det_body["test_results"]
+        self.assertTrue(tc1["is_sample"])
+        self.assertTrue(tc1["passed"])
+        self.assertEqual(tc1["input_data"], "1 2")
+        self.assertEqual(tc1["expected_output"], "3")
+        self.assertEqual(tc1["actual_output"], "3")
+        self.assertFalse(tc2["is_sample"])
+        self.assertFalse(tc2["passed"])
+        self.assertIsNone(tc2["input_data"])
+        self.assertIsNone(tc2["expected_output"])
+        self.assertIsNone(tc2["actual_output"])
+
+        # Another student cannot view user 1's submission
+        forbid_status, _ = self.request(
+            "GET",
+            f"/api/submissions/{sub_u1_id}",
+            headers={"Authorization": f"Bearer {u2_token}"},
+        )
+        self.assertEqual(forbid_status, 403)
+
+        # Admin can inspect any submission
+        admin_status, _ = self.request(
+            "GET",
+            f"/api/submissions/{sub_u2_id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        self.assertEqual(admin_status, 200)
+
+        # Unauthenticated returns 401 when dev fallback is disabled
+        self.settings = replace(self.settings, auth_dev_fallback_enabled=False)
+        unauth_list, _ = self.request("GET", "/api/submissions")
+        unauth_detail, _ = self.request("GET", f"/api/submissions/{sub_u1_id}")
+        self.assertEqual(unauth_list, 401)
+        self.assertEqual(unauth_detail, 401)
 
 
 if __name__ == "__main__":

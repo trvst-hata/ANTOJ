@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
 import { ContestsPage } from './pages/ContestsPage';
+import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
@@ -56,6 +57,7 @@ function AppRoutes() {
         path="/auth/forgot-password"
         element={<Navigate to="/forgot-password" replace />}
       />
+      <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route path="/contests" element={<ContestsPage />} />

@@ -1,6 +1,9 @@
-"""Authentication endpoints: register, login, and current user profile."""
+"""Authentication endpoints: register, login, Google OAuth, and current user profile."""
 
-from fastapi import APIRouter, Depends, status
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -8,9 +11,164 @@ from app.core.security import create_access_token, require_bearer_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
-from app.services.auth_service import authenticate_user, register_user
+from app.services.auth_service import (
+    GOOGLE_AUTH_URL,
+    authenticate_or_create_google_user,
+    authenticate_user,
+    create_google_oauth_state,
+    exchange_google_code_for_userinfo,
+    register_user,
+    verify_google_oauth_state,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _resolve_public_origin(request: Request) -> str:
+    """Resolve the public origin (scheme://host) accounting for reverse proxy headers."""
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    scheme = (
+        forwarded_proto.split(",", 1)[0].strip()
+        if forwarded_proto
+        else request.url.scheme
+    )
+    forwarded_host = request.headers.get("x-forwarded-host")
+    host = (
+        forwarded_host.split(",", 1)[0].strip()
+        if forwarded_host
+        else (request.headers.get("host") or request.url.netloc)
+    )
+    return f"{scheme}://{host}"
+
+
+@router.get(
+    "/google/login",
+    status_code=status.HTTP_302_FOUND,
+    summary="Redirect user to Google OAuth 2.0 consent screen",
+)
+def google_login(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> RedirectResponse:
+    """Initiate Google OAuth 2.0 Authorization Code flow."""
+    frontend_origin = _resolve_public_origin(request)
+    if not settings.google_client_id or not settings.google_client_secret:
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error=not_configured",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    redirect_uri = (
+        settings.google_redirect_uri
+        or f"{frontend_origin}/api/auth/google/callback"
+    )
+    state = create_google_oauth_state(
+        settings,
+        redirect_uri=redirect_uri,
+        frontend_origin=frontend_origin,
+    )
+    params = urlencode(
+        {
+            "client_id": settings.google_client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        }
+    )
+    return RedirectResponse(
+        url=f"{GOOGLE_AUTH_URL}?{params}",
+        status_code=status.HTTP_302_FOUND,
+    )
+
+
+@router.get(
+    "/google/callback",
+    status_code=status.HTTP_302_FOUND,
+    summary="Handle Google OAuth 2.0 callback and issue ANTOJ JWT",
+)
+def google_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> RedirectResponse:
+    """Verify OAuth state, exchange code with Google, upsert user, and redirect with JWT."""
+    fallback_origin = _resolve_public_origin(request)
+    frontend_origin = fallback_origin
+    redirect_uri = (
+        settings.google_redirect_uri
+        or f"{fallback_origin}/api/auth/google/callback"
+    )
+
+    if state:
+        try:
+            state_claims = verify_google_oauth_state(state, settings)
+            if isinstance(state_claims.get("frontend_origin"), str):
+                frontend_origin = state_claims["frontend_origin"]
+            if isinstance(state_claims.get("redirect_uri"), str):
+                redirect_uri = state_claims["redirect_uri"]
+        except ValueError:
+            return RedirectResponse(
+                url=f"{frontend_origin}/login?google_error=invalid_state",
+                status_code=status.HTTP_302_FOUND,
+            )
+    elif error:
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error=cancelled",
+            status_code=status.HTTP_302_FOUND,
+        )
+    else:
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error=invalid_state",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    if error:
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error=cancelled",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    if not code:
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error=invalid_state",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    try:
+        userinfo = exchange_google_code_for_userinfo(
+            code=code,
+            redirect_uri=redirect_uri,
+            settings=settings,
+        )
+    except Exception:
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error=exchange_failed",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    try:
+        user = authenticate_or_create_google_user(db, userinfo["email"])
+    except HTTPException as exc:
+        error_code = (
+            "account_disabled"
+            if exc.status_code == status.HTTP_403_FORBIDDEN
+            else "exchange_failed"
+        )
+        return RedirectResponse(
+            url=f"{frontend_origin}/login?google_error={error_code}",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    access_token = create_access_token(user=user, settings=settings)
+    return RedirectResponse(
+        url=f"{frontend_origin}/auth/google/callback#token={access_token}",
+        status_code=status.HTTP_302_FOUND,
+    )
 
 
 @router.post(

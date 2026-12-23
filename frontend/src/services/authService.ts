@@ -13,7 +13,7 @@ import {
   isValidUser,
   tokenStorage,
 } from '../utils/tokenStorage';
-import { apiRequest, ApiError } from './api';
+import { apiRequest, ApiError, resolveApiUrl } from './api';
 
 function isTokenResponse(payload: unknown): payload is AuthTokenResponse {
   return (
@@ -118,6 +118,39 @@ export const authService = {
     }
 
     return response;
+  },
+
+  getGoogleLoginUrl(): string {
+    return resolveApiUrl('/api/auth/google/login');
+  },
+
+  async loginWithToken(
+    token: string,
+    tokenType = 'Bearer',
+  ): Promise<AuthenticatedSession> {
+    const response = await apiRequest<User>('/api/auth/me', {
+      method: 'GET',
+      headers: { Authorization: `${tokenType} ${token}` },
+      skipAuthHeader: true,
+      skipUnauthorizedRedirect: true,
+    });
+
+    if (!isValidUser(response)) {
+      throw new ApiError(
+        500,
+        'Phản hồi hồ sơ người dùng không hợp lệ.',
+        'INVALID_USER_PAYLOAD',
+      );
+    }
+
+    tokenStorage.saveSession(token, tokenType, response);
+
+    return {
+      token,
+      tokenType,
+      user: response,
+      claims: decodeJwtClaims(token),
+    };
   },
 
   logout(): void {

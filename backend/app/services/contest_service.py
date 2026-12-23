@@ -38,6 +38,13 @@ def as_utc_naive(dt: datetime) -> datetime:
     return dt
 
 
+def as_utc_aware(dt: datetime) -> datetime:
+    """Attach UTC tzinfo to naive datetimes so JSON serialization always includes +00:00."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -91,15 +98,15 @@ def _build_contest_summary(
         id=contest.id,
         title=contest.title,
         description=contest.description,
-        start_time=contest.start_time,
-        end_time=contest.end_time,
+        start_time=as_utc_aware(contest.start_time),
+        end_time=as_utc_aware(contest.end_time),
         duration_minutes=_duration_minutes(contest.start_time, contest.end_time),
         status=compute_contest_status(contest.start_time, contest.end_time, now),
         participant_count=participant_count,
         problem_count=problem_count,
         is_registered=is_registered,
         created_by=contest.created_by,
-        created_at=contest.created_at,
+        created_at=as_utc_aware(contest.created_at),
     )
 
 
@@ -467,7 +474,7 @@ def register_contest(
     return ContestRegistrationResponse(
         contest_id=contest.id,
         user_id=current_user.id,
-        registered_at=reg.registered_at,
+        registered_at=as_utc_aware(reg.registered_at),
         message="Đăng ký tham gia kỳ thi thành công.",
     )
 

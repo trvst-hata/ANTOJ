@@ -4,7 +4,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -20,6 +19,7 @@ import type {
   ContestStatus,
   ContestSummary,
 } from '@/types/contest';
+import { formatDateShortVi } from '@/utils/ojFormat';
 
 function toLocalDateTimeInput(offsetMinutes: number): string {
   const date = new Date(Date.now() + offsetMinutes * 60 * 1000);
@@ -38,6 +38,7 @@ export function ContestsPage() {
 
   const [filter, setFilter] = useState<ContestFilterStatus>('ALL');
   const [contests, setContests] = useState<ContestSummary[]>([]);
+  const [allContests, setAllContests] = useState<ContestSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
@@ -57,9 +58,14 @@ export function ContestsPage() {
       setLoading(true);
       setErrorMessage(null);
       try {
-        const res = await fetchContests(filter, signal);
+        const res = await fetchContests('ALL', signal);
         if (signal.aborted) return;
-        setContests(res.items);
+        setAllContests(res.items);
+        setContests(
+          filter === 'ALL'
+            ? res.items
+            : res.items.filter((c) => c.status === filter),
+        );
       } catch (error: unknown) {
         if (signal.aborted) return;
         if (error instanceof ApiError && error.code === 'ABORTED') return;
@@ -94,13 +100,7 @@ export function ContestsPage() {
     try {
       const res = await registerContest(contestId);
       setFeedbackMessage(res.message);
-      setContests((prev) =>
-        prev.map((c) =>
-          c.id === contestId
-            ? { ...c, is_registered: true, participant_count: c.participant_count + 1 }
-            : c,
-        ),
-      );
+      setRefreshNonce((n) => n + 1);
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error
@@ -157,38 +157,63 @@ export function ContestsPage() {
   const getStatusBadge = (status: ContestStatus) => {
     switch (status) {
       case 'RUNNING':
-        return <Badge variant="success">Đang diễn ra</Badge>;
+        return (
+          <Badge variant="success" className="whitespace-nowrap">
+            Đang diễn ra
+          </Badge>
+        );
       case 'UPCOMING':
-        return <Badge variant="warning">Sắp diễn ra</Badge>;
+        return (
+          <Badge variant="warning" className="whitespace-nowrap">
+            Sắp diễn ra
+          </Badge>
+        );
       case 'ENDED':
-        return <Badge variant="secondary">Đã kết thúc</Badge>;
+        return (
+          <Badge variant="secondary" className="whitespace-nowrap">
+            Đã kết thúc
+          </Badge>
+        );
     }
   };
 
-  const formatDate = (iso: string) =>
-    new Date(iso).toLocaleString('vi-VN', {
-      hour: '2-digit',
-      minute: '2-digit',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    });
+  const countByStatus = {
+    ALL: allContests.length,
+    RUNNING: allContests.filter((c) => c.status === 'RUNNING').length,
+    UPCOMING: allContests.filter((c) => c.status === 'UPCOMING').length,
+    ENDED: allContests.filter((c) => c.status === 'ENDED').length,
+  };
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
-            <Trophy className="h-6 w-6 text-amber-500" aria-hidden="true" />
-            Kỳ thi lập trình (Contests)
+          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-slate-900">
+            <Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />
+            <span>Kỳ thi lập trình</span>
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Tham gia tranh tài giải thuật và theo dõi bảng xếp hạng ICPC trực tiếp
+          <p className="mt-0.5 text-xs text-slate-500">
+            Tham gia tranh tài giải thuật và theo dõi bảng xếp hạng ICPC theo thời gian thực.
           </p>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 border-[#dfe3ea] bg-white text-xs"
+          onClick={() => setRefreshNonce((n) => n + 1)}
+          disabled={loading}
+        >
+          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Làm mới</span>
+        </Button>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        {/* MAIN COLUMN */}
+        <section className="min-w-0 space-y-3">
+          {/* Status tabs on single crisp row */}
+          <div className="oj-panel flex items-center gap-1 overflow-x-auto p-1.5">
             {(
               [
                 { key: 'ALL', label: 'Tất cả' },
@@ -196,200 +221,255 @@ export function ContestsPage() {
                 { key: 'UPCOMING', label: 'Sắp diễn ra' },
                 { key: 'ENDED', label: 'Đã kết thúc' },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setFilter(tab.key)}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                  filter === tab.key
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setRefreshNonce((n) => n + 1)}
-            disabled={loading}
-          >
-            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-          {canManage && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setIsCreateOpen((v) => !v)}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Tạo kỳ thi</span>
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {errorMessage && (
-        <Alert variant="destructive">
-          <AlertTitle>Đã xảy ra lỗi</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      )}
-
-      {feedbackMessage && (
-        <Alert variant="success">
-          <AlertTitle>Thành công</AlertTitle>
-          <AlertDescription>{feedbackMessage}</AlertDescription>
-        </Alert>
-      )}
-
-      {isCreateOpen && canManage && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg">Tạo kỳ thi lập trình mới</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form className="grid gap-4" onSubmit={handleCreateContest}>
-              {formError && (
-                <Alert variant="destructive">
-                  <AlertDescription>{formError}</AlertDescription>
-                </Alert>
-              )}
-              <div className="space-y-1.5">
-                <Label htmlFor="contest-title">Tên kỳ thi *</Label>
-                <Input
-                  id="contest-title"
-                  placeholder="VD: ANTOJ Weekly Contest #1"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="contest-desc">Mô tả</Label>
-                <Textarea
-                  id="contest-desc"
-                  rows={3}
-                  placeholder="Thể lệ, đối tượng tham gia..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="contest-start">Thời gian bắt đầu *</Label>
-                  <Input
-                    id="contest-start"
-                    type="datetime-local"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="contest-end">Thời gian kết thúc *</Label>
-                  <Input
-                    id="contest-end"
-                    type="datetime-local"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
+            ).map((tab) => {
+              const active = filter === tab.key;
+              return (
+                <button
+                  key={tab.key}
                   type="button"
-                  variant="outline"
-                  onClick={() => setIsCreateOpen(false)}
-                  disabled={creating}
+                  onClick={() => setFilter(tab.key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? 'bg-[#1fa6a0]/10 text-[#0f766e]'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
                 >
-                  Hủy
-                </Button>
-                <Button type="submit" disabled={creating}>
-                  {creating ? 'Đang tạo...' : 'Lưu kỳ thi'}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      )}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                      active
+                        ? 'bg-[#1fa6a0] text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {countByStatus[tab.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      {loading ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-slate-500">
-            Đang tải danh sách kỳ thi...
-          </CardContent>
-        </Card>
-      ) : contests.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-slate-500">
-            Không có kỳ thi nào trong mục này.
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-4">
-          {contests.map((contest) => (
-            <Card key={contest.id} className="transition hover:border-[#1fa6a0]/40">
-              <CardContent className="flex flex-col justify-between gap-4 p-5 md:flex-row md:items-center">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <Link
-                      to={`/contests/${contest.id}`}
-                      className="text-lg font-semibold text-slate-900 transition hover:text-[#1fa6a0]"
-                    >
-                      {contest.title}
-                    </Link>
-                    {getStatusBadge(contest.status)}
+          {errorMessage && (
+            <Alert variant="destructive">
+              <AlertTitle>Đã xảy ra lỗi</AlertTitle>
+              <AlertDescription>{errorMessage}</AlertDescription>
+            </Alert>
+          )}
+          {feedbackMessage && (
+            <Alert variant="success">
+              <AlertTitle>Thành công</AlertTitle>
+              <AlertDescription>{feedbackMessage}</AlertDescription>
+            </Alert>
+          )}
+
+          {isCreateOpen && canManage && (
+            <div className="oj-panel overflow-hidden">
+              <div className="oj-sidebox-title">Tạo kỳ thi lập trình mới</div>
+              <form className="grid gap-3.5 p-4" onSubmit={handleCreateContest}>
+                {formError && (
+                  <Alert variant="destructive">
+                    <AlertDescription className="text-xs">{formError}</AlertDescription>
+                  </Alert>
+                )}
+                <div className="space-y-1">
+                  <Label htmlFor="contest-title" className="text-xs">
+                    Tên kỳ thi *
+                  </Label>
+                  <Input
+                    id="contest-title"
+                    placeholder="VD: ANTOJ Weekly Contest #1"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="contest-desc" className="text-xs">
+                    Mô tả
+                  </Label>
+                  <Textarea
+                    id="contest-desc"
+                    rows={3}
+                    placeholder="Thể lệ, đối tượng tham gia..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="contest-start" className="text-xs">
+                      Thời gian bắt đầu *
+                    </Label>
+                    <Input
+                      id="contest-start"
+                      type="datetime-local"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
                   </div>
-                  {contest.description && (
-                    <p className="text-sm text-slate-600">{contest.description}</p>
-                  )}
-                  <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-500">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                      Bắt đầu: {formatDate(contest.start_time)}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                      Thời lượng: {contest.duration_minutes} phút
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                      {contest.participant_count} thí sinh
-                    </span>
-                    <span>{contest.problem_count} bài tập</span>
+                  <div className="space-y-1">
+                    <Label htmlFor="contest-end" className="text-xs">
+                      Thời gian kết thúc *
+                    </Label>
+                    <Input
+                      id="contest-end"
+                      type="datetime-local"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
                   </div>
                 </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsCreateOpen(false)}
+                    disabled={creating}
+                  >
+                    Hủy
+                  </Button>
+                  <Button type="submit" size="sm" disabled={creating}>
+                    {creating ? 'Đang tạo...' : 'Lưu kỳ thi'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
 
-                <div className="flex shrink-0 items-center gap-2">
-                  {contest.status !== 'ENDED' &&
-                    (contest.is_registered ? (
-                      <Badge variant="success">Đã đăng ký</Badge>
-                    ) : (
+          {loading ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 2 }).map((_, idx) => (
+                <div key={idx} className="oj-panel h-24 animate-pulse bg-slate-100" />
+              ))}
+            </div>
+          ) : contests.length === 0 ? (
+            <div className="oj-panel px-4 py-12 text-center text-sm text-slate-500">
+              Không có kỳ thi nào trong mục này.
+            </div>
+          ) : (
+            <div className="oj-panel divide-y divide-[#dfe3ea] overflow-hidden">
+              {contests.map((contest) => (
+                <article
+                  key={contest.id}
+                  className="flex flex-col justify-between gap-3 px-4 py-3.5 transition hover:bg-sky-50/30 md:flex-row md:items-center"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/contests/${contest.id}`}
+                        className="oj-link text-[15px] font-semibold"
+                      >
+                        {contest.title}
+                      </Link>
+                      {getStatusBadge(contest.status)}
+                      {contest.is_registered && (
+                        <Badge variant="outline" className="whitespace-nowrap border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]">
+                          Đã đăng ký
+                        </Badge>
+                      )}
+                    </div>
+                    {contest.description && (
+                      <p className="text-xs leading-relaxed text-slate-600">
+                        {contest.description}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] tabular-nums text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3 w-3" aria-hidden="true" />
+                        {formatDateShortVi(contest.start_time)}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        {contest.duration_minutes} phút
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3 w-3" aria-hidden="true" />
+                        {contest.participant_count} thí sinh
+                      </span>
+                      <span>{contest.problem_count} bài tập</span>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {contest.status !== 'ENDED' && !contest.is_registered && (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
+                        className="h-8 whitespace-nowrap border-[#dfe3ea] bg-white text-xs"
                         disabled={registeringId === contest.id}
                         onClick={() => void handleRegister(contest.id)}
                       >
                         {registeringId === contest.id ? 'Đang đăng ký...' : 'Đăng ký'}
                       </Button>
-                    ))}
-                  <Button asChild size="sm">
-                    <Link to={`/contests/${contest.id}`}>
-                      <span>Vào kỳ thi</span>
-                      <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+                    )}
+                    <Button asChild size="sm" className="h-8 whitespace-nowrap text-xs">
+                      <Link to={`/contests/${contest.id}`}>
+                        <span>Vào kỳ thi</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* RIGHT SIDEBAR */}
+        <aside className="space-y-4 lg:sticky lg:top-16">
+          <div className="oj-panel overflow-hidden">
+            <div className="oj-sidebox-title">Tổng quan kỳ thi</div>
+            <dl className="divide-y divide-slate-100 text-xs">
+              <div className="flex items-center justify-between px-3.5 py-2">
+                <dt className="text-slate-500">Tổng số kỳ thi</dt>
+                <dd className="font-mono font-semibold tabular-nums text-slate-900">
+                  {countByStatus.ALL}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2">
+                <dt className="text-slate-500">Đang diễn ra</dt>
+                <dd className="font-mono font-semibold tabular-nums text-emerald-700">
+                  {countByStatus.RUNNING}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2">
+                <dt className="text-slate-500">Sắp diễn ra</dt>
+                <dd className="font-mono font-semibold tabular-nums text-amber-600">
+                  {countByStatus.UPCOMING}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2">
+                <dt className="text-slate-500">Đã kết thúc</dt>
+                <dd className="font-mono font-semibold tabular-nums text-slate-600">
+                  {countByStatus.ENDED}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          {canManage && (
+            <div className="oj-panel overflow-hidden">
+              <div className="oj-sidebox-title">Quản lý kỳ thi</div>
+              <div className="p-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 w-full whitespace-nowrap text-xs"
+                  onClick={() => setIsCreateOpen((v) => !v)}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isCreateOpen ? 'Đóng form tạo kỳ thi' : 'Tạo kỳ thi mới'}</span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
     </main>
   );
 }

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Integer, Unicode, UnicodeText, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -14,8 +14,8 @@ class Contest(Base):
     __tablename__ = "Contests"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    title: Mapped[str] = mapped_column(String(200), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    title: Mapped[str] = mapped_column(Unicode(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
     start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     end_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("Users.id"), nullable=True)
@@ -38,7 +38,7 @@ class ContestProblem(Base):
         Integer, ForeignKey("Contests.id", ondelete="CASCADE"), nullable=False
     )
     problem_id: Mapped[int] = mapped_column(Integer, ForeignKey("Problems.id"), nullable=False)
-    label: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(Unicode(10), nullable=False)
     points: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 

@@ -14,7 +14,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -35,6 +34,7 @@ import {
   removeContestProblem,
 } from '@/services/contestService';
 import type { ContestDetail, ContestStandingsResponse } from '@/types/contest';
+import { formatDateShortVi, parseUtcDate } from '@/utils/ojFormat';
 
 export function ContestDetailPage() {
   const { contestId } = useParams();
@@ -100,13 +100,16 @@ export function ContestDetailPage() {
       return;
     }
 
+    const startMs = parseUtcDate(contest.start_time).getTime();
+    const endMs = parseUtcDate(contest.end_time).getTime();
+
     const computeRemaining = () => {
       const now = Date.now();
       if (contest.status === 'UPCOMING') {
-        return Math.max(0, Math.floor((new Date(contest.start_time).getTime() - now) / 1000));
+        return Math.max(0, Math.floor((startMs - now) / 1000));
       }
       if (contest.status === 'RUNNING') {
-        return Math.max(0, Math.floor((new Date(contest.end_time).getTime() - now) / 1000));
+        return Math.max(0, Math.floor((endMs - now) / 1000));
       }
       return 0;
     };
@@ -197,26 +200,31 @@ export function ContestDetailPage() {
 
   if (loading) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 text-center text-sm text-slate-500">
-        Đang tải thông tin kỳ thi...
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="oj-panel h-64 animate-pulse bg-slate-100" />
+          <div className="oj-panel h-56 animate-pulse bg-slate-100" />
+        </div>
       </main>
     );
   }
 
   if (!contest) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 px-4 py-16 text-center">
-        <h1 className="text-2xl font-bold text-slate-900">Không tìm thấy kỳ thi</h1>
-        <p className="text-sm text-slate-600">
-          {errorMessage ?? `Mã kỳ thi ${contestId} không tồn tại hoặc đã bị xóa.`}
-        </p>
-        <Link
-          to="/contests"
-          className="inline-flex items-center gap-1.5 font-medium text-[#1fa6a0] hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Quay lại danh sách kỳ thi
-        </Link>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16 text-center">
+        <div className="oj-panel p-8">
+          <h1 className="text-xl font-semibold text-slate-900">Không tìm thấy kỳ thi</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            {errorMessage ?? `Mã kỳ thi ${contestId} không tồn tại hoặc đã bị xóa.`}
+          </p>
+          <Link
+            to="/contests"
+            className="oj-link mt-4 inline-flex items-center gap-1.5 text-sm font-medium"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Quay lại danh sách kỳ thi</span>
+          </Link>
+        </div>
       </main>
     );
   }
@@ -231,14 +239,17 @@ export function ContestDetailPage() {
   const seconds = String(secondsLeft % 60).padStart(2, '0');
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-      <Link
-        to="/contests"
-        className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Quay lại danh sách kỳ thi
-      </Link>
+    <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 sm:px-6">
+      <div className="flex items-center gap-2 text-xs text-slate-600">
+        <Link to="/contests" className="oj-link inline-flex items-center gap-1 font-medium">
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Kỳ thi</span>
+        </Link>
+        <span className="text-slate-400">/</span>
+        <span className="font-mono font-semibold text-slate-900">
+          Contest #{contest.id}
+        </span>
+      </div>
 
       {errorMessage && (
         <Alert variant="destructive">
@@ -253,286 +264,362 @@ export function ContestDetailPage() {
         </Alert>
       )}
 
-      <Card>
-        <CardContent className="flex flex-col justify-between gap-4 p-6 md:flex-row md:items-center">
-          <div className="space-y-1.5">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        {/* MAIN COLUMN */}
+        <section className="min-w-0 space-y-4">
+          <div className="oj-panel px-5 py-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1fa6a0]">
-                Contest #{contest.id}
+              <span className="rounded border border-[#dfe3ea] bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0f766e]">
+                CONTEST #{contest.id}
               </span>
-              {contest.is_registered ? (
-                <Badge variant="success">Đã đăng ký</Badge>
+              {isEnded ? (
+                <Badge variant="secondary" className="whitespace-nowrap">
+                  Đã kết thúc
+                </Badge>
+              ) : isUpcoming ? (
+                <Badge variant="warning" className="whitespace-nowrap">
+                  Sắp diễn ra
+                </Badge>
               ) : (
-                !isEnded && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={registering}
-                    onClick={() => void handleRegister()}
-                  >
-                    {registering ? 'Đang đăng ký...' : 'Đăng ký tham gia'}
-                  </Button>
-                )
+                <Badge variant="success" className="whitespace-nowrap">
+                  Đang diễn ra
+                </Badge>
+              )}
+              {contest.is_registered && (
+                <Badge variant="outline" className="whitespace-nowrap border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]">
+                  Đã đăng ký
+                </Badge>
               )}
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">{contest.title}</h1>
+            <h1 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
+              {contest.title}
+            </h1>
             {contest.description && (
-              <p className="text-sm text-slate-600">{contest.description}</p>
+              <p className="mt-1 text-sm text-slate-600">{contest.description}</p>
             )}
           </div>
 
-          <div className="shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-5 py-3 text-center">
-            <div className="mb-1 flex items-center justify-center gap-1 text-xs text-slate-500">
+          <div className="oj-panel overflow-hidden">
+            <div className="flex gap-1 border-b border-[#dfe3ea] bg-[#f8fafc] px-2 pt-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('PROBLEMS')}
+                className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+                  activeTab === 'PROBLEMS'
+                    ? 'border-[#1fa6a0] bg-white text-[#0f766e]'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ListOrdered className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Bài tập ({contest.problems.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('STANDINGS')}
+                className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+                  activeTab === 'STANDINGS'
+                    ? 'border-[#1fa6a0] bg-white text-[#0f766e]'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Bảng xếp hạng ICPC ({standings?.standings.length ?? 0})</span>
+              </button>
+            </div>
+
+            {activeTab === 'PROBLEMS' ? (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-slate-50/70 hover:bg-slate-50/70">
+                      <TableHead className="w-16 px-3 py-2 text-center text-xs">Bài</TableHead>
+                      <TableHead className="px-3 py-2 text-xs">Tên bài tập</TableHead>
+                      <TableHead className="w-20 px-3 py-2 text-right text-xs">Điểm</TableHead>
+                      <TableHead className="w-20 px-3 py-2 text-right text-xs">Đã giải</TableHead>
+                      <TableHead className="w-20 px-3 py-2 text-center text-xs">TT</TableHead>
+                      <TableHead className="w-36 px-3 py-2 text-right text-xs">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {contest.problems.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                          Chưa có bài tập nào được gán vào kỳ thi này.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      contest.problems.map((p) => (
+                        <TableRow key={p.id} className="even:bg-slate-50/40 hover:bg-sky-50/30">
+                          <TableCell className="px-3 py-2.5 text-center font-mono text-sm font-bold text-[#0f766e]">
+                            {p.label}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5">
+                            <Link
+                              to={`/problems/${encodeURIComponent(p.problem_code)}?contestId=${contest.id}`}
+                              className="oj-link text-sm font-medium"
+                            >
+                              {p.title}
+                            </Link>
+                            <div className="font-mono text-[11px] text-slate-500">
+                              {p.problem_code}
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
+                            {p.points}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
+                            {p.solved_count}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-center">
+                            {p.my_status === 'AC' ? (
+                              <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-600" aria-label="AC" />
+                            ) : p.my_status === 'WA' ? (
+                              <XCircle className="mx-auto h-4 w-4 text-rose-500" aria-label="WA" />
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {isEnded || isUpcoming ? (
+                                <Badge variant="secondary" className="whitespace-nowrap">
+                                  <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
+                                  {isUpcoming ? 'Chưa mở' : 'Đã khóa'}
+                                </Badge>
+                              ) : (
+                                <Button asChild size="sm" variant="outline" className="h-7 border-[#dfe3ea] text-xs">
+                                  <Link
+                                    to={`/problems/${encodeURIComponent(p.problem_code)}?contestId=${contest.id}`}
+                                  >
+                                    Làm bài
+                                  </Link>
+                                </Button>
+                              )}
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="destructive"
+                                  className="h-7 px-2"
+                                  onClick={() => void handleRemoveProblem(p.problem_id, p.problem_code)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-slate-50/70 hover:bg-slate-50/70">
+                      <TableHead className="w-16 px-3 py-2 text-center text-xs">Hạng</TableHead>
+                      <TableHead className="px-3 py-2 text-xs">Thí sinh</TableHead>
+                      <TableHead className="w-24 px-3 py-2 text-right text-xs">Tổng điểm</TableHead>
+                      <TableHead className="w-28 px-3 py-2 text-right text-xs">Penalty (p)</TableHead>
+                      {(standings?.problem_labels ?? []).map((label) => (
+                        <TableHead key={label} className="w-24 px-3 py-2 text-center font-mono text-xs">
+                          {label}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {!standings || standings.standings.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={4 + (standings?.problem_labels.length ?? 0)}
+                          className="py-10 text-center text-sm text-slate-500"
+                        >
+                          Chưa có thí sinh hoặc bài nộp nào trong kỳ thi này.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      standings.standings.map((row) => (
+                        <TableRow key={row.user_id} className="even:bg-slate-50/40">
+                          <TableCell className="px-3 py-2.5 text-center font-mono text-xs font-bold tabular-nums">
+                            #{row.rank}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-sm font-medium text-slate-900">
+                            {row.username}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right font-mono text-xs font-bold tabular-nums text-emerald-700">
+                            {row.total_score}
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-slate-600">
+                            {row.penalty_minutes}
+                          </TableCell>
+                          {standings.problem_labels.map((label) => {
+                            const cell = row.problems[label];
+                            if (!cell || cell.status === 'NONE') {
+                              return (
+                                <TableCell key={label} className="px-3 py-2.5 text-center text-slate-300">
+                                  —
+                                </TableCell>
+                              );
+                            }
+                            if (cell.status === 'AC') {
+                              return (
+                                <TableCell
+                                  key={label}
+                                  className="bg-[#ecfdf3] px-3 py-2 text-center font-mono text-xs tabular-nums text-[#15803d]"
+                                >
+                                  <div className="font-bold">
+                                    +{cell.wrong_attempts > 0 ? cell.wrong_attempts : ''}
+                                  </div>
+                                  <div className="text-[10px]">{cell.time_minutes ?? 0}p</div>
+                                </TableCell>
+                              );
+                            }
+                            return (
+                              <TableCell
+                                key={label}
+                                className="bg-[#fef2f2] px-3 py-2 text-center font-mono text-xs font-semibold tabular-nums text-[#dc2626]"
+                              >
+                                -{cell.wrong_attempts}
+                              </TableCell>
+                            );
+                          })}
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* RIGHT SIDEBAR: Countdown, Info, Admin Attach */}
+        <aside className="space-y-4 lg:sticky lg:top-16">
+          <div className="oj-panel overflow-hidden">
+            <div className="oj-sidebox-title flex items-center gap-1.5">
               {isEnded ? (
                 <Lock className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
               ) : (
                 <Clock className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
               )}
-              {isEnded
-                ? 'Đã khóa nộp bài'
-                : isUpcoming
-                  ? 'Bắt đầu sau'
-                  : 'Thời gian còn lại'}
+              <span>
+                {isEnded
+                  ? 'Đã khóa nộp bài'
+                  : isUpcoming
+                    ? 'Bắt đầu sau'
+                    : 'Thời gian còn lại'}
+              </span>
             </div>
-            <div
-              className={`font-mono text-2xl font-bold tabular-nums ${
-                isEnded ? 'text-rose-600' : 'text-emerald-600'
-              }`}
-            >
-              {hours}:{minutes}:{seconds}
+            <div className="p-4 text-center">
+              <div
+                className={`font-mono text-3xl font-bold tabular-nums tracking-tight ${
+                  isEnded
+                    ? 'text-rose-600'
+                    : isUpcoming
+                      ? 'text-amber-600'
+                      : 'text-emerald-600'
+                }`}
+              >
+                {hours}:{minutes}:{seconds}
+              </div>
+              {!isEnded && !contest.is_registered && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="mt-3 h-8 w-full text-xs"
+                  disabled={registering}
+                  onClick={() => void handleRegister()}
+                >
+                  {registering ? 'Đang đăng ký...' : 'Đăng ký tham gia'}
+                </Button>
+              )}
             </div>
           </div>
-        </CardContent>
-      </Card>
 
-      <div className="flex gap-2 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab('PROBLEMS')}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-            activeTab === 'PROBLEMS'
-              ? 'border-[#1fa6a0] text-[#1fa6a0]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <ListOrdered className="h-4 w-4" aria-hidden="true" />
-          Danh sách bài tập ({contest.problems.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('STANDINGS')}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-            activeTab === 'STANDINGS'
-              ? 'border-[#1fa6a0] text-[#1fa6a0]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Trophy className="h-4 w-4" aria-hidden="true" />
-          Bảng xếp hạng ({standings?.standings.length ?? 0})
-        </button>
-      </div>
+          <div className="oj-panel overflow-hidden">
+            <div className="oj-sidebox-title">Thông tin kỳ thi</div>
+            <dl className="divide-y divide-slate-100 text-xs">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+                <dt className="text-slate-500">Bắt đầu</dt>
+                <dd className="font-mono tabular-nums text-slate-800">
+                  {formatDateShortVi(contest.start_time)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+                <dt className="text-slate-500">Kết thúc</dt>
+                <dd className="font-mono tabular-nums text-slate-800">
+                  {formatDateShortVi(contest.end_time)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+                <dt className="text-slate-500">Thời lượng</dt>
+                <dd className="font-mono tabular-nums text-slate-800">
+                  {contest.duration_minutes} phút
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+                <dt className="text-slate-500">Thí sinh</dt>
+                <dd className="font-mono font-semibold tabular-nums text-slate-900">
+                  {contest.participant_count}
+                </dd>
+              </div>
+            </dl>
+          </div>
 
-      {activeTab === 'PROBLEMS' ? (
-        <div className="space-y-4">
           {canManage && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Gán bài tập vào kỳ thi</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <form
-                  className="grid gap-3 sm:grid-cols-4 sm:items-end"
-                  onSubmit={handleAttachProblem}
-                >
+            <div className="oj-panel overflow-hidden">
+              <div className="oj-sidebox-title">Gán bài tập vào kỳ thi</div>
+              <form className="space-y-2.5 p-3.5" onSubmit={handleAttachProblem}>
+                <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label htmlFor="attach-label">Nhãn (A, B, C...)</Label>
+                    <Label htmlFor="attach-label" className="text-[11px]">
+                      Nhãn
+                    </Label>
                     <Input
                       id="attach-label"
                       value={attachLabel}
                       onChange={(e) => setAttachLabel(e.target.value)}
+                      className="h-8 font-mono text-xs"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="attach-code">Mã bài tập</Label>
-                    <Input
-                      id="attach-code"
-                      placeholder="VD: APLUSB"
-                      value={attachCode}
-                      onChange={(e) => setAttachCode(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="attach-points">Điểm</Label>
+                    <Label htmlFor="attach-points" className="text-[11px]">
+                      Điểm
+                    </Label>
                     <Input
                       id="attach-points"
                       type="number"
                       min={1}
                       value={attachPoints}
                       onChange={(e) => setAttachPoints(e.target.value)}
+                      className="h-8 font-mono text-xs"
                     />
                   </div>
-                  <Button type="submit" disabled={attaching}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    <span>{attaching ? 'Đang gán...' : 'Gán bài'}</span>
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="attach-code" className="text-[11px]">
+                    Mã bài tập
+                  </Label>
+                  <Input
+                    id="attach-code"
+                    placeholder="VD: APLUSB"
+                    value={attachCode}
+                    onChange={(e) => setAttachCode(e.target.value)}
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+                <Button type="submit" size="sm" className="h-8 w-full text-xs" disabled={attaching}>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{attaching ? 'Đang gán...' : 'Gán bài'}</span>
+                </Button>
+              </form>
+            </div>
           )}
-
-          <Card>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-20">Nhãn</TableHead>
-                    <TableHead>Bài tập</TableHead>
-                    <TableHead className="w-24 text-right">Điểm</TableHead>
-                    <TableHead className="w-28 text-right">Đã giải</TableHead>
-                    <TableHead className="w-28 text-center">Trạng thái</TableHead>
-                    <TableHead className="w-40 text-right">Thao tác</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {contest.problems.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="py-8 text-center text-sm text-slate-500">
-                        Chưa có bài tập nào được gán vào kỳ thi này.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    contest.problems.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell className="font-mono font-bold text-[#1fa6a0]">
-                          {p.label}
-                        </TableCell>
-                        <TableCell>
-                          <div className="font-medium text-slate-900">{p.title}</div>
-                          <div className="font-mono text-xs text-slate-500">{p.problem_code}</div>
-                        </TableCell>
-                        <TableCell className="text-right font-mono">{p.points}</TableCell>
-                        <TableCell className="text-right font-mono">{p.solved_count}</TableCell>
-                        <TableCell className="text-center">
-                          {p.my_status === 'AC' ? (
-                            <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-600" aria-label="AC" />
-                          ) : p.my_status === 'WA' ? (
-                            <XCircle className="mx-auto h-4 w-4 text-rose-500" aria-label="WA" />
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {isEnded || isUpcoming ? (
-                              <Badge variant="secondary">
-                                <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
-                                {isUpcoming ? 'Chưa mở' : 'Đã khóa'}
-                              </Badge>
-                            ) : (
-                              <Button asChild size="sm" variant="outline">
-                                <Link
-                                  to={`/problems/${encodeURIComponent(p.problem_code)}?contestId=${contest.id}`}
-                                >
-                                  Làm bài
-                                </Link>
-                              </Button>
-                            )}
-                            {canManage && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="destructive"
-                                onClick={() => void handleRemoveProblem(p.problem_id, p.problem_code)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </div>
-      ) : (
-        <Card>
-          <CardContent className="overflow-x-auto p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-16 text-center">Hạng</TableHead>
-                  <TableHead>Thí sinh</TableHead>
-                  <TableHead className="w-24 text-right">Tổng điểm</TableHead>
-                  <TableHead className="w-28 text-right">Penalty (p)</TableHead>
-                  {(standings?.problem_labels ?? []).map((label) => (
-                    <TableHead key={label} className="w-24 text-center font-mono">
-                      {label}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {!standings || standings.standings.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={4 + (standings?.problem_labels.length ?? 0)}
-                      className="py-8 text-center text-sm text-slate-500"
-                    >
-                      Chưa có thí sinh hoặc bài nộp nào trong kỳ thi này.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  standings.standings.map((row) => (
-                    <TableRow key={row.user_id}>
-                      <TableCell className="text-center font-mono font-bold">
-                        #{row.rank}
-                      </TableCell>
-                      <TableCell className="font-medium text-slate-900">
-                        {row.username}
-                      </TableCell>
-                      <TableCell className="text-right font-mono font-semibold text-emerald-700">
-                        {row.total_score}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-slate-600">
-                        {row.penalty_minutes}
-                      </TableCell>
-                      {standings.problem_labels.map((label) => {
-                        const cell = row.problems[label];
-                        if (!cell || cell.status === 'NONE') {
-                          return (
-                            <TableCell key={label} className="text-center text-slate-300">
-                              —
-                            </TableCell>
-                          );
-                        }
-                        if (cell.status === 'AC') {
-                          return (
-                            <TableCell key={label} className="text-center font-mono text-xs text-emerald-700">
-                              <div className="font-bold">
-                                +{cell.wrong_attempts > 0 ? cell.wrong_attempts : ''}
-                              </div>
-                              <div>{cell.time_minutes ?? 0}p</div>
-                            </TableCell>
-                          );
-                        }
-                        return (
-                          <TableCell key={label} className="text-center font-mono text-xs font-semibold text-rose-600">
-                            -{cell.wrong_attempts}
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
+        </aside>
+      </div>
     </main>
   );
 }

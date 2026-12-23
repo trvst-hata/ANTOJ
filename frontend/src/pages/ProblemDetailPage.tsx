@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import { Check, Copy, Play, RotateCcw, RotateCw } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -117,6 +117,12 @@ function isTerminalStatus(status: string, verdict: JudgeVerdict | null): boolean
 
 export function ProblemDetailPage() {
   const { code = 'APLUSB' } = useParams<{ code: string }>();
+  const [searchParams] = useSearchParams();
+  const contestIdParam = searchParams.get('contestId');
+  const parsedContestId =
+    contestIdParam && /^\d+$/.test(contestIdParam)
+      ? Number(contestIdParam)
+      : undefined;
   const { status: authStatus } = useAuth();
 
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
@@ -317,6 +323,7 @@ export function ProblemDetailPage() {
     try {
       const created = await createSubmission({
         problem_id: problem.id,
+        contest_id: parsedContestId,
         language,
         source_code: currentSource,
       });

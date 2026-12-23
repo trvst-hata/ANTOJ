@@ -16,6 +16,7 @@ class Submission(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("Users.id"), nullable=False)
     problem_id: Mapped[int] = mapped_column(Integer, ForeignKey("Problems.id"), nullable=False)
+    contest_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("Contests.id"), nullable=True)
     language: Mapped[str] = mapped_column(String(20), nullable=False)
     source_code: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="Pending")

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.security import is_admin_role
+from app.models.contest import Contest, ContestProblem, ContestRegistration
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.submission_result import SubmissionResult
@@ -25,6 +26,7 @@ from app.schemas.submission import (
     SubmissionSummaryResponse,
     SubmissionTestResultResponse,
 )
+from app.services.contest_service import compute_contest_status
 from app.services.queue_service import JudgeQueueProducer
 
 
@@ -53,9 +55,52 @@ def create_submission(
             detail=f"Problem {payload.problem_id} not found.",
         )
 
+    contest_id = payload.contest_id
+    if contest_id is not None:
+        contest = db.get(Contest, contest_id)
+        if contest is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Không tìm thấy kỳ thi id={contest_id}.",
+            )
+        assigned = db.scalar(
+            select(ContestProblem.id).where(
+                ContestProblem.contest_id == contest_id,
+                ContestProblem.problem_id == problem.id,
+            )
+        )
+        if assigned is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bài tập này không thuộc kỳ thi được chọn.",
+            )
+        registered = db.scalar(
+            select(ContestRegistration.id).where(
+                ContestRegistration.contest_id == contest_id,
+                ContestRegistration.user_id == current_user.id,
+            )
+        )
+        if registered is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn cần đăng ký tham gia kỳ thi trước khi nộp bài.",
+            )
+        c_status = compute_contest_status(contest.start_time, contest.end_time)
+        if c_status == "UPCOMING":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Kỳ thi chưa bắt đầu, chưa thể nộp bài.",
+            )
+        if c_status == "ENDED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Kỳ thi đã kết thúc, đã khóa quyền nộp bài.",
+            )
+
     submission = Submission(
         user_id=current_user.id,
         problem_id=problem.id,
+        contest_id=contest_id,
         language=payload.language,
         source_code=payload.source_code,
         status="Pending",
@@ -95,6 +140,7 @@ def create_submission(
         submission_id=submission.id,
         user_id=submission.user_id,
         problem_id=submission.problem_id,
+        contest_id=submission.contest_id,
         language=payload.language,
         status=submission.status,
         verdict=submission.verdict,  # type: ignore[arg-type]

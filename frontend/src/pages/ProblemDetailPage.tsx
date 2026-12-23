@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
-import { Check, Copy, Play, RotateCcw, RotateCw } from 'lucide-react';
+import { Check, Copy, Loader2, Play, RotateCcw, RotateCw, Terminal } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -14,20 +14,50 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
 import { fetchProblemDetail } from '@/services/problemService';
 import {
   createSubmission,
   fetchSubmissionDetail,
+  runCustomCode,
 } from '@/services/submissionService';
 import type {
   JudgeVerdict,
   ProblemDetail,
   ProblemDifficulty,
+  RunCodeResult,
+  RunCodeStatus,
   SubmissionDetail,
   SupportedLanguage,
 } from '@/types/problem';
+
+function draftStorageKey(problemCode: string, lang: SupportedLanguage): string {
+  return `antoj:draft:${problemCode.trim().toUpperCase()}:${lang}`;
+}
+
+function loadDraftOrStarter(problemCode: string, lang: SupportedLanguage): string {
+  try {
+    const saved = window.localStorage.getItem(draftStorageKey(problemCode, lang));
+    if (saved !== null) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return STARTER_CODE[lang];
+}
+
+const RUN_STATUS_META: Record<
+  RunCodeStatus,
+  { label: string; variant: 'success' | 'destructive' | 'warning' | 'violet' }
+> = {
+  OK: { label: 'OK · Chạy thành công', variant: 'success' },
+  CE: { label: 'CE · Lỗi biên dịch', variant: 'violet' },
+  RE: { label: 'RE · Lỗi thực thi', variant: 'violet' },
+  TLE: { label: 'TLE · Quá thời gian', variant: 'warning' },
+  MLE: { label: 'MLE · Quá bộ nhớ', variant: 'warning' },
+  FAILED: { label: 'Lỗi sandbox', variant: 'destructive' },
+};
 
 const STARTER_CODE: Record<SupportedLanguage, string> = {
   cpp: `#include <iostream>
@@ -128,13 +158,99 @@ export function ProblemDetailPage() {
   const [language, setLanguage] = useState<SupportedLanguage>('cpp');
   const [codeByLanguage, setCodeByLanguage] = useState<
     Record<SupportedLanguage, string>
-  >({ ...STARTER_CODE });
+  >(() => ({
+    cpp: loadDraftOrStarter(code, 'cpp'),
+    python: loadDraftOrStarter(code, 'python'),
+  }));
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [polling, setPolling] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submission, setSubmission] = useState<SubmissionDetail | null>(null);
+
+  const [customInput, setCustomInput] = useState('');
+  const [runningCode, setRunningCode] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [runResult, setRunResult] = useState<RunCodeResult | null>(null);
+  const draftTimerRef = useRef<number | null>(null);
+
+  // Reload drafts when navigating to a different problem
+  useEffect(() => {
+    setCodeByLanguage({
+      cpp: loadDraftOrStarter(code, 'cpp'),
+      python: loadDraftOrStarter(code, 'python'),
+    });
+    setDraftSavedAt(null);
+    setRunResult(null);
+    setRunError(null);
+  }, [code]);
+
+  // Debounced auto-save draft to localStorage per problem & language
+  useEffect(() => {
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    const source = codeByLanguage[language];
+    draftTimerRef.current = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(draftStorageKey(code, language), source);
+        setDraftSavedAt(
+          new Date().toLocaleTimeString('vi-VN', {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        );
+      } catch {
+        // Ignore quota/storage errors
+      }
+    }, 350);
+    return () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current);
+      }
+    };
+  }, [code, language, codeByLanguage]);
+
+  const handleRunCustomCode = useCallback(async () => {
+    setRunError(null);
+    setRunResult(null);
+    if (authStatus !== 'authenticated') {
+      setRunError('Vui lòng đăng nhập để chạy thử mã nguồn.');
+      return;
+    }
+    const source = codeByLanguage[language];
+    if (!source.trim()) {
+      setRunError('Mã nguồn không được để trống.');
+      return;
+    }
+    setRunningCode(true);
+    try {
+      const res = await runCustomCode({
+        language,
+        source_code: source,
+        custom_input: customInput,
+        time_limit_ms: problem?.time_limit_ms
+          ? Math.min(5000, Math.max(100, problem.time_limit_ms))
+          : 2000,
+        memory_limit_mb: problem?.memory_limit_mb
+          ? Math.min(512, Math.max(64, problem.memory_limit_mb))
+          : 256,
+      });
+      setRunResult(res);
+    } catch (error: unknown) {
+      setRunError(
+        error instanceof Error
+          ? error.message
+          : 'Không thể chạy thử mã nguồn. Vui lòng thử lại.',
+      );
+    } finally {
+      setRunningCode(false);
+    }
+  }, [authStatus, codeByLanguage, language, customInput, problem]);
 
   const pollTimerRef = useRef<number | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
@@ -621,30 +737,58 @@ export function ProblemDetailPage() {
               variant="outline"
               size="sm"
               disabled={isBusy}
-              onClick={() =>
+              onClick={() => {
+                try {
+                  window.localStorage.removeItem(draftStorageKey(code, language));
+                } catch {
+                  // Ignore storage errors
+                }
+                setDraftSavedAt(null);
                 setCodeByLanguage((prev) => ({
                   ...prev,
                   [language]: STARTER_CODE[language],
-                }))
-              }
+                }));
+              }}
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Đặt lại mẫu
             </Button>
+            {draftSavedAt && (
+              <span className="hidden font-mono text-[11px] text-slate-500 xl:inline">
+                Đã lưu nháp {draftSavedAt}
+              </span>
+            )}
           </div>
 
-          <Button
-            type="button"
-            disabled={isBusy}
-            onClick={() => void handleSubmitSolution()}
-          >
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            {submitting
-              ? 'Đang gửi bài...'
-              : polling
-                ? 'Đang chấm bài...'
-                : 'Nộp bài'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isBusy || runningCode}
+              onClick={() => void handleRunCustomCode()}
+            >
+              {runningCode ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{runningCode ? 'Đang chạy...' : 'Chạy thử'}</span>
+            </Button>
+
+            <Button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleSubmitSolution()}
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              {submitting
+                ? 'Đang gửi bài...'
+                : polling
+                  ? 'Đang chấm bài...'
+                  : 'Nộp bài'}
+            </Button>
+          </div>
         </div>
 
         <div className="min-h-[320px] flex-1">
@@ -664,6 +808,91 @@ export function ProblemDetailPage() {
             onChange={handleEditorChange}
             options={EDITOR_OPTIONS}
           />
+        </div>
+
+        {/* Khung Chạy thử với Custom Input (không lưu vào lịch sử nộp bài) */}
+        <div className="space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Chạy thử với Custom Input
+            </span>
+            {problem.sample_test_cases.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() =>
+                  setCustomInput(problem.sample_test_cases[0]?.input_data ?? '')
+                }
+              >
+                Điền Ví dụ #1
+              </Button>
+            )}
+          </div>
+
+          <Textarea
+            rows={3}
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            placeholder="Nhập dữ liệu đầu vào để chạy thử (không lưu lịch sử nộp bài)..."
+            className="bg-white font-mono text-xs"
+          />
+
+          {runError && (
+            <Alert variant="destructive">
+              <AlertDescription className="text-xs">{runError}</AlertDescription>
+            </Alert>
+          )}
+
+          {runResult && (
+            <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge variant={RUN_STATUS_META[runResult.status].variant}>
+                  {RUN_STATUS_META[runResult.status].label}
+                </Badge>
+                <div className="flex items-center gap-3 font-mono tabular-nums text-slate-600">
+                  <span>{runResult.execution_time_ms} ms</span>
+                  <span>
+                    {runResult.memory_kb >= 1024
+                      ? `${(runResult.memory_kb / 1024).toFixed(2)} MB`
+                      : `${runResult.memory_kb} KB`}
+                  </span>
+                </div>
+              </div>
+
+              {runResult.compile_error && (
+                <div>
+                  <div className="mb-1 font-mono text-[11px] font-semibold text-violet-700">
+                    Lỗi biên dịch
+                  </div>
+                  <pre className="max-h-32 overflow-auto rounded border border-violet-200 bg-violet-50/50 p-2 font-mono text-xs text-violet-950 whitespace-pre-wrap">
+                    {runResult.compile_error}
+                  </pre>
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1 font-mono text-[11px] font-semibold text-slate-500">
+                  stdout
+                </div>
+                <pre className="max-h-32 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-900 whitespace-pre-wrap">
+                  {runResult.stdout || '(trống)'}
+                </pre>
+              </div>
+
+              {runResult.stderr && (
+                <div>
+                  <div className="mb-1 font-mono text-[11px] font-semibold text-rose-700">
+                    stderr
+                  </div>
+                  <pre className="max-h-32 overflow-auto rounded border border-rose-200 bg-rose-50/50 p-2 font-mono text-xs text-rose-900 whitespace-pre-wrap">
+                    {runResult.stderr}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {(submitError || (submission && verdictMeta)) && (

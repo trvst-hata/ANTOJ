@@ -1,19 +1,27 @@
 """Submission API endpoints for creating and inspecting judge submissions."""
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, Path, Query, status
 from redis import Redis
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.redis_client import get_redis_client
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_bearer_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.submission import (
+    RunCodeRequest,
+    RunCodeResponse,
     SubmissionCreateRequest,
     SubmissionCreateResponse,
     SubmissionDetailResponse,
     SubmissionListResponse,
+)
+from app.services.run_code_service import (
+    enforce_run_code_rate_limit,
+    execute_code_in_sandbox,
 )
 from app.services.submission_service import (
     create_submission,
@@ -27,6 +35,11 @@ router = APIRouter(prefix="/api/submissions", tags=["submissions"])
 def get_redis(settings: Settings = Depends(get_settings)) -> Redis:
     """Provide the Redis client dependency for request handlers."""
     return get_redis_client(settings)
+
+
+def get_code_runner() -> Callable[[RunCodeRequest, Settings], RunCodeResponse]:
+    """Provide the sandbox run-code callable (easily overridden in tests)."""
+    return execute_code_in_sandbox
 
 
 @router.get(
@@ -73,6 +86,24 @@ def submit_solution(
         current_user=current_user,
         payload=payload,
     )
+
+
+@router.post(
+    "/run",
+    response_model=RunCodeResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Run code against custom input in sandbox without saving history",
+)
+def run_custom_code(
+    payload: RunCodeRequest,
+    redis_client: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+    current_user: User = Depends(require_bearer_user),
+    runner: Callable[[RunCodeRequest, Settings], RunCodeResponse] = Depends(get_code_runner),
+) -> RunCodeResponse:
+    """Execute user code in an isolated sandbox with per-user rate limiting."""
+    enforce_run_code_rate_limit(redis_client, current_user.id)
+    return runner(payload, settings)
 
 
 @router.get(

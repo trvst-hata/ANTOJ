@@ -8,6 +8,37 @@ from pydantic import BaseModel, Field, field_validator
 SupportedLanguage = Literal["cpp", "python"]
 SubmissionStatus = Literal["Pending", "Judging", "Completed", "Failed"]
 SubmissionVerdict = Literal["AC", "WA", "TLE", "MLE", "RE", "CE"]
+RunCodeStatus = Literal["OK", "CE", "RE", "TLE", "MLE", "FAILED"]
+
+
+class RunCodeRequest(BaseModel):
+    """Payload accepted by POST /api/submissions/run (not persisted)."""
+
+    language: SupportedLanguage = Field(
+        ..., description="Execution language ('cpp' or 'python')."
+    )
+    source_code: str = Field(..., min_length=1, description="Non-empty source code.")
+    custom_input: str = Field(default="", max_length=65536)
+    time_limit_ms: int = Field(default=2000, ge=100, le=5000)
+    memory_limit_mb: int = Field(default=256, ge=64, le=512)
+
+    @field_validator("source_code")
+    @classmethod
+    def validate_run_source_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("source_code must not be empty or whitespace only.")
+        return value
+
+
+class RunCodeResponse(BaseModel):
+    """Execution output returned by POST /api/submissions/run."""
+
+    status: RunCodeStatus
+    stdout: str = ""
+    stderr: str = ""
+    compile_error: str | None = None
+    execution_time_ms: int = 0
+    memory_kb: int = 0
 
 
 class SubmissionCreateRequest(BaseModel):

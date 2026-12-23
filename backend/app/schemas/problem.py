@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 ProblemDifficulty = Literal["EASY", "MEDIUM", "HARD"]
+ProblemVisibilityFilter = Literal["ALL", "PUBLIC", "HIDDEN"]
 class ProblemSummaryResponse(BaseModel):
     """Public problem summary returned in problem listing responses."""
     model_config = ConfigDict(from_attributes=True)
@@ -86,6 +87,24 @@ class ProblemManageResponse(ProblemSummaryResponse):
     output_format: str | None = None
     constraints: str | None = None
     created_by: int | None = None
+
+
+class ProblemManageSummaryResponse(ProblemSummaryResponse):
+    """Problem summary returned for Admin/Setter management table."""
+
+    created_by: int | None = None
+    test_case_count: int = 0
+    sample_count: int = 0
+
+
+class ProblemManageListResponse(BaseModel):
+    """Paginated list of all problems (including hidden drafts) for management."""
+
+    items: list[ProblemManageSummaryResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 class TestCaseManageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int

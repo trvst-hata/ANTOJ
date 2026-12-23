@@ -246,3 +246,139 @@ def test_problem_detail_returns_only_sample_tests_and_hides_private_problems(
     )
     assert admin_res.status_code == 200
     assert admin_res.json()["code"] == "DRAFT01"
+
+
+def test_manage_problems_and_testcases_rbac_and_lifecycle(
+    client: TestClient, db_session: Session
+) -> None:
+    import io
+    import zipfile
+
+    ids = _seed_problems(db_session)
+    test_settings = get_test_settings()
+    student = db_session.get(User, ids["student_id"])
+    admin = db_session.get(User, ids["admin_id"])
+    assert student is not None and admin is not None
+
+    setter = User(
+        username="setter01",
+        email="setter01@antoj.local",
+        password_hash="hash",
+        role="SETTER",
+    )
+    db_session.add(setter)
+    db_session.commit()
+    db_session.refresh(setter)
+
+    student_headers = {"Authorization": f"Bearer {create_access_token(user=student, settings=test_settings)}"}
+    setter_headers = {"Authorization": f"Bearer {create_access_token(user=setter, settings=test_settings)}"}
+    admin_headers = {"Authorization": f"Bearer {create_access_token(user=admin, settings=test_settings)}"}
+
+    # Anonymous and STUDENT blocked from management endpoints
+    assert client.get("/api/problems/manage").status_code == 401
+    assert client.get("/api/problems/manage", headers=student_headers).status_code == 403
+    assert client.post(
+        "/api/problems",
+        json={"code": "NOPE", "title": "Nope", "description": "No"},
+        headers=student_headers,
+    ).status_code == 403
+
+    # SETTER can inspect hidden drafts and list all problems with test case counts
+    setter_detail = client.get("/api/problems/DRAFT01", headers=setter_headers)
+    assert setter_detail.status_code == 200
+    assert setter_detail.json()["code"] == "DRAFT01"
+
+    manage_res = client.get("/api/problems/manage", headers=setter_headers)
+    assert manage_res.status_code == 200
+    manage_body = manage_res.json()
+    assert manage_body["total"] == 4
+    by_code = {item["code"]: item for item in manage_body["items"]}
+    assert by_code["APLUSB"]["test_case_count"] == 3
+    assert by_code["APLUSB"]["sample_count"] == 2
+    assert "DRAFT01" in by_code
+
+    hidden_only = client.get(
+        "/api/problems/manage",
+        params={"visibility": "HIDDEN"},
+        headers=setter_headers,
+    )
+    assert hidden_only.status_code == 200
+    assert [i["code"] for i in hidden_only.json()["items"]] == ["DRAFT01"]
+
+    # Full CRUD lifecycle for problem + test cases (.in/.out and .zip)
+    create_res = client.post(
+        "/api/problems",
+        json={
+            "code": "SUMARR",
+            "title": "Tổng mảng",
+            "description": "Tính tổng các phần tử trong mảng.",
+            "difficulty": "EASY",
+            "time_limit_ms": 1000,
+            "memory_limit_mb": 256,
+            "is_public": False,
+        },
+        headers=setter_headers,
+    )
+    assert create_res.status_code == 201
+    new_pid = create_res.json()["id"]
+
+    update_res = client.put(
+        f"/api/problems/{new_pid}",
+        json={"title": "Tổng mảng 1D", "is_public": True},
+        headers=setter_headers,
+    )
+    assert update_res.status_code == 200
+    assert update_res.json()["title"] == "Tổng mảng 1D"
+    assert update_res.json()["is_public"] is True
+
+    # Upload .in/.out pair
+    pair_res = client.post(
+        f"/api/problems/{new_pid}/testcases",
+        params={"is_sample": "true"},
+        files=[
+            ("files", ("t1.in", b"3\n1 2 3\n", "text/plain")),
+            ("files", ("t1.out", b"6\n", "text/plain")),
+        ],
+        headers=setter_headers,
+    )
+    assert pair_res.status_code == 201
+    assert pair_res.json()["uploaded_count"] == 1
+    first_tc_id = pair_res.json()["test_cases"][0]["id"]
+
+    # Upload .zip archive
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("t2.in", "2\n10 20\n")
+        zf.writestr("t2.out", "30\n")
+    buf.seek(0)
+    zip_res = client.post(
+        f"/api/problems/{new_pid}/testcases",
+        files=[("files", ("tests.zip", buf.getvalue(), "application/zip"))],
+        headers=admin_headers,
+    )
+    assert zip_res.status_code == 201
+    assert zip_res.json()["uploaded_count"] == 1
+
+    # Toggle sample flag & delete single test case
+    toggle_res = client.patch(
+        f"/api/problems/{new_pid}/testcases/{first_tc_id}/sample",
+        params={"is_sample": "false"},
+        headers=setter_headers,
+    )
+    assert toggle_res.status_code == 200
+    assert toggle_res.json()["is_sample"] is False
+
+    list_tc = client.get(f"/api/problems/{new_pid}/testcases", headers=setter_headers)
+    assert list_tc.status_code == 200
+    assert len(list_tc.json()) == 2
+
+    del_tc = client.delete(
+        f"/api/problems/{new_pid}/testcases/{first_tc_id}",
+        headers=setter_headers,
+    )
+    assert del_tc.status_code == 200
+
+    # Delete problem
+    del_prob = client.delete(f"/api/problems/{new_pid}", headers=admin_headers)
+    assert del_prob.status_code == 200
+    assert client.get(f"/api/problems/{new_pid}", headers=admin_headers).status_code == 404

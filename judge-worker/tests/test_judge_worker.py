@@ -19,8 +19,8 @@ from worker.db import (
     TestCase,
     claim_submission_for_judging,
 )
-from worker.main import parse_job_submission_id, process_job
-from worker.sandbox import DockerSandboxRunner, normalize_output
+from worker.main import WORKER_HEARTBEAT_KEY, parse_job_submission_id, process_job, publish_worker_heartbeat
+from worker.sandbox import LANGUAGE_SPECS, SUPPORTED_LANGUAGES, DockerSandboxRunner, normalize_output
 
 
 def _docker_sandbox_available(image_name: str) -> bool:
@@ -195,6 +195,31 @@ class JudgeWorkerUnitTests(unittest.TestCase):
             ).all()
             self.assertEqual(len(results_ac), 3)
             self.assertTrue(all(r.status == "AC" for r in results_ac))
+
+    def test_expanded_language_specs_and_worker_heartbeat(self) -> None:
+        self.assertEqual(set(SUPPORTED_LANGUAGES), {"c", "cpp", "python", "java", "javascript"})
+        self.assertEqual(LANGUAGE_SPECS["c"]["source_file"], "main.c")
+        self.assertIn("gcc", LANGUAGE_SPECS["c"]["compile_cmd"])  # type: ignore[arg-type]
+        self.assertEqual(LANGUAGE_SPECS["java"]["source_file"], "Main.java")
+        self.assertIn("javac", LANGUAGE_SPECS["java"]["compile_cmd"])  # type: ignore[arg-type]
+        self.assertEqual(LANGUAGE_SPECS["javascript"]["source_file"], "solution.js")
+        self.assertIsNone(LANGUAGE_SPECS["javascript"]["compile_cmd"])
+        self.assertIn("node", LANGUAGE_SPECS["javascript"]["run_cmd"])  # type: ignore[arg-type]
+
+        saved: dict[str, tuple[str, int | None]] = {}
+
+        class FakeRedis:
+            def set(self, key: str, value: str, ex: int | None = None) -> bool:
+                saved[key] = (value, ex)
+                return True
+
+        publish_worker_heartbeat(FakeRedis(), self.settings)  # type: ignore[arg-type]
+        self.assertIn(WORKER_HEARTBEAT_KEY, saved)
+        raw, ttl = saved[WORKER_HEARTBEAT_KEY]
+        self.assertEqual(ttl, 30)
+        payload = json.loads(raw)
+        self.assertEqual(set(payload["supported_languages"]), set(SUPPORTED_LANGUAGES))
+        self.assertIn("updated_at", payload)
 
 
 if __name__ == "__main__":

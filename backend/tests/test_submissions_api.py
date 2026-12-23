@@ -247,7 +247,7 @@ class SubmissionsApiTests(unittest.TestCase):
         s1, _ = self.request(
             "POST",
             "/api/submissions",
-            body={"problem_id": 1, "language": "java", "source_code": "class A {}"},
+            body={"problem_id": 1, "language": "rust", "source_code": "fn main() {}"},
         )
         self.assertEqual(s1, 422)
 

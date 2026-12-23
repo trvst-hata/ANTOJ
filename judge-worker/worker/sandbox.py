@@ -32,6 +32,42 @@ def normalize_output(text: str) -> str:
     return "\n".join(lines).rstrip("\n")
 
 
+SUPPORTED_LANGUAGES = ("c", "cpp", "python", "java", "javascript")
+
+LANGUAGE_SPECS: dict[str, dict[str, object]] = {
+    "c": {
+        "source_file": "main.c",
+        "compile_cmd": ["gcc", "-O2", "-std=c11", "-pipe", "-o", "/work/main", "/work/main.c"],
+        "run_cmd": ["/work/main"],
+        "expected_artifact": "main",
+    },
+    "cpp": {
+        "source_file": "main.cpp",
+        "compile_cmd": ["g++", "-O2", "-std=c++17", "-pipe", "-o", "/work/main", "/work/main.cpp"],
+        "run_cmd": ["/work/main"],
+        "expected_artifact": "main",
+    },
+    "python": {
+        "source_file": "solution.py",
+        "compile_cmd": None,
+        "run_cmd": ["python3", "/work/solution.py"],
+        "expected_artifact": None,
+    },
+    "java": {
+        "source_file": "Main.java",
+        "compile_cmd": ["javac", "-d", "/work", "/work/Main.java"],
+        "run_cmd": ["java", "-cp", "/work", "Main"],
+        "expected_artifact": "Main.class",
+    },
+    "javascript": {
+        "source_file": "solution.js",
+        "compile_cmd": None,
+        "run_cmd": ["node", "/work/solution.js"],
+        "expected_artifact": None,
+    },
+}
+
+
 class DockerSandboxRunner:
     """Compiles and executes untrusted submissions inside hardened Docker containers."""
 
@@ -82,7 +118,13 @@ class DockerSandboxRunner:
         )
         return proc.returncode == 0 and proc.stdout.strip().lower() == "true"
 
-    def _compile_cpp(self, work_dir: Path, submission_id: int) -> tuple[bool, str | None]:
+    def _compile_source(
+        self, work_dir: Path, submission_id: int, language: str
+    ) -> tuple[bool, str | None]:
+        spec = LANGUAGE_SPECS[language]
+        compile_cmd = spec["compile_cmd"]
+        if not compile_cmd:
+            return True, None
         os.chmod(work_dir, 0o777)
         container_name = f"antoj-compile-{submission_id}-{uuid.uuid4().hex[:8]}"
         cmd = [
@@ -94,13 +136,7 @@ class DockerSandboxRunner:
             "-v",
             f"{work_dir}:/work:rw",
             self._settings.sandbox_image,
-            "g++",
-            "-O2",
-            "-std=c++17",
-            "-pipe",
-            "-o",
-            "/work/main",
-            "/work/main.cpp",
+            *[str(part) for part in compile_cmd],  # type: ignore[union-attr]
         ]
 
         try:
@@ -121,9 +157,9 @@ class DockerSandboxRunner:
             err = (proc.stderr or proc.stdout or "Compilation failed.").strip()
             return False, err[:2000]
 
-        binary_path = work_dir / "main"
-        if not binary_path.is_file():
-            return False, "Compiled binary missing."
+        artifact = spec.get("expected_artifact")
+        if isinstance(artifact, str) and not (work_dir / artifact).is_file():
+            return False, f"Compiled artifact missing: {artifact}."
 
         os.chmod(work_dir, 0o755)
         return True, None
@@ -144,7 +180,10 @@ class DockerSandboxRunner:
         input_path.write_text(input_data, encoding="utf-8")
         os.chmod(input_path, 0o644)
 
-        target_cmd = ["/work/main"] if language == "cpp" else ["python3", "/work/solution.py"]
+        raw_run_cmd = LANGUAGE_SPECS[language]["run_cmd"]
+        target_cmd = [str(part) for part in raw_run_cmd]  # type: ignore[union-attr]
+        if language == "java":
+            target_cmd = ["java", f"-Xmx{memory_limit_mb}m", "-cp", "/work", "Main"]
         container_name = f"antoj-exec-{submission_id}-{order_index}-{uuid.uuid4().hex[:8]}"
         cmd = [
             *self._base_security_flags(
@@ -257,8 +296,8 @@ class DockerSandboxRunner:
         )
 
     def judge(self, ctx: SubmissionJobContext) -> JudgeOutcome:
-        """Compile (if C++) and run all test cases for a submission in isolated containers."""
-        if ctx.language not in ("cpp", "python"):
+        """Compile (if needed) and run all test cases for a submission in isolated containers."""
+        if ctx.language not in LANGUAGE_SPECS:
             return JudgeOutcome(
                 status="Failed",
                 verdict="CE",
@@ -276,24 +315,20 @@ class DockerSandboxRunner:
         work_dir.mkdir(mode=0o755)
 
         try:
-            if ctx.language == "cpp":
-                src_path = work_dir / "main.cpp"
-                src_path.write_text(ctx.source_code, encoding="utf-8")
-                os.chmod(src_path, 0o644)
-                compiled, compile_err = self._compile_cpp(work_dir, ctx.submission_id)
-                if not compiled:
-                    return JudgeOutcome(
-                        status="Completed",
-                        verdict="CE",
-                        execution_time_ms=0,
-                        memory_kb=0,
-                        case_results=[],
-                        detail=compile_err,
-                    )
-            else:
-                src_path = work_dir / "solution.py"
-                src_path.write_text(ctx.source_code, encoding="utf-8")
-                os.chmod(src_path, 0o644)
+            spec = LANGUAGE_SPECS[ctx.language]
+            src_path = work_dir / str(spec["source_file"])
+            src_path.write_text(ctx.source_code, encoding="utf-8")
+            os.chmod(src_path, 0o644)
+            compiled, compile_err = self._compile_source(work_dir, ctx.submission_id, ctx.language)
+            if not compiled:
+                return JudgeOutcome(
+                    status="Completed",
+                    verdict="CE",
+                    execution_time_ms=0,
+                    memory_kb=0,
+                    case_results=[],
+                    detail=compile_err,
+                )
 
             case_results: list[CaseExecutionResult] = []
             max_time_ms = 0

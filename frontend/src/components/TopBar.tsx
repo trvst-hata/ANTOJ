@@ -11,6 +11,7 @@ export function TopBar() {
   const isProblemsActive = location.pathname.startsWith('/problems');
   const isContestsActive = location.pathname.startsWith('/contests');
   const isSubmissionsActive = location.pathname.startsWith('/submissions');
+  const isStatusActive = location.pathname.startsWith('/status');
   const isAdminActive = location.pathname.startsWith('/admin');
 
   return (
@@ -47,6 +48,18 @@ export function TopBar() {
               )}
             >
               Kỳ thi
+            </Link>
+
+            <Link
+              to="/status"
+              className={cn(
+                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                isStatusActive
+                  ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+              )}
+            >
+              Trạng thái
             </Link>
 
             {status === 'authenticated' && (

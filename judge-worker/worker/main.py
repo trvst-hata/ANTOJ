@@ -1,8 +1,10 @@
 """Redis queue consumer loop and job processor for the ANTOJ judge worker."""
 
+from datetime import datetime, timezone
 import json
 import logging
 import signal
+import socket
 import time
 
 from redis import Redis
@@ -18,7 +20,24 @@ from worker.db import (
     mark_submission_failed,
     save_judge_outcome,
 )
-from worker.sandbox import DockerSandboxRunner
+from worker.sandbox import SUPPORTED_LANGUAGES, DockerSandboxRunner
+
+WORKER_HEARTBEAT_KEY = "antoj:worker:heartbeat"
+WORKER_HEARTBEAT_TTL_S = 30
+
+
+def publish_worker_heartbeat(redis_client: Redis, settings: WorkerSettings) -> None:
+    """Publish a short-lived worker heartbeat key to Redis for /api/system/status."""
+    payload = {
+        "hostname": socket.gethostname(),
+        "sandbox_image": settings.sandbox_image,
+        "supported_languages": list(SUPPORTED_LANGUAGES),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        redis_client.set(WORKER_HEARTBEAT_KEY, json.dumps(payload), ex=WORKER_HEARTBEAT_TTL_S)
+    except RedisError as exc:
+        logger.debug("Worker heartbeat publish skipped: %s", exc)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -146,6 +165,7 @@ def run_worker(settings: WorkerSettings | None = None) -> None:
     )
 
     while running:
+        publish_worker_heartbeat(redis_client, cfg)
         try:
             item = redis_client.blpop(cfg.judge_queue_key, timeout=cfg.redis_blpop_timeout_s)
         except RedisError as exc:

@@ -24,8 +24,11 @@ import type {
 const PAGE_SIZE = 15;
 
 const LANGUAGE_LABEL: Record<SupportedLanguage, string> = {
-  cpp: 'C++ (GCC)',
+  c: 'C (GCC)',
+  cpp: 'C++ (G++)',
   python: 'Python 3',
+  java: 'Java (OpenJDK)',
+  javascript: 'JavaScript (Node.js)',
 };
 
 function getStatusMeta(

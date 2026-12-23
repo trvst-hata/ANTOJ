@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-SupportedLanguage = Literal["cpp", "python"]
+SupportedLanguage = Literal["c", "cpp", "python", "java", "javascript"]
 SubmissionStatus = Literal["Pending", "Judging", "Completed", "Failed"]
 SubmissionVerdict = Literal["AC", "WA", "TLE", "MLE", "RE", "CE"]
 

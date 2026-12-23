@@ -30,6 +30,16 @@ import type {
 } from '@/types/problem';
 
 const STARTER_CODE: Record<SupportedLanguage, string> = {
+  c: `#include <stdio.h>
+
+int main(void) {
+    long long a, b;
+    if (scanf("%lld %lld", &a, &b) == 2) {
+        printf("%lld\\n", a + b);
+    }
+    return 0;
+}
+`,
   cpp: `#include <iostream>
 using namespace std;
 
@@ -57,14 +67,38 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 `,
+  java: `import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (sc.hasNextLong()) {
+            long a = sc.nextLong();
+            long b = sc.nextLong();
+            System.out.println(a + b);
+        }
+    }
+}
+`,
+  javascript: `const fs = require('fs');
+const data = fs.readFileSync(0, 'utf8').trim().split(/\\s+/);
+if (data.length >= 2) {
+  const a = BigInt(data[0]);
+  const b = BigInt(data[1]);
+  console.log((a + b).toString());
+}
+`,
 };
 
 const LANGUAGE_EDITOR_META: Record<
   SupportedLanguage,
   { monacoLanguage: string; fileName: string }
 > = {
+  c: { monacoLanguage: 'c', fileName: 'main.c' },
   cpp: { monacoLanguage: 'cpp', fileName: 'solution.cpp' },
   python: { monacoLanguage: 'python', fileName: 'solution.py' },
+  java: { monacoLanguage: 'java', fileName: 'Main.java' },
+  javascript: { monacoLanguage: 'javascript', fileName: 'solution.js' },
 };
 
 const EDITOR_OPTIONS = {
@@ -155,7 +189,13 @@ export function ProblemDetailPage() {
   }, []);
 
   const handleLanguageChange = useCallback((value: string) => {
-    if (value === 'cpp' || value === 'python') {
+    if (
+      value === 'c' ||
+      value === 'cpp' ||
+      value === 'python' ||
+      value === 'java' ||
+      value === 'javascript'
+    ) {
       setLanguage(value);
     }
   }, []);
@@ -611,8 +651,11 @@ export function ProblemDetailPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="cpp">C++ (GCC)</SelectItem>
+                <SelectItem value="c">C (GCC)</SelectItem>
+                <SelectItem value="cpp">C++ (G++)</SelectItem>
                 <SelectItem value="python">Python 3</SelectItem>
+                <SelectItem value="java">Java (OpenJDK)</SelectItem>
+                <SelectItem value="javascript">JavaScript (Node.js)</SelectItem>
               </SelectContent>
             </Select>
 

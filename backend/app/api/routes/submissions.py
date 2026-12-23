@@ -1,13 +1,14 @@
 """Submission API endpoints for creating and inspecting judge submissions."""
 
 from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi.responses import StreamingResponse
 from redis import Redis
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
 from app.core.redis_client import get_redis_client
-from app.core.security import get_current_user
-from app.db.session import get_db
+from app.core.security import get_current_user, get_current_user_or_query_token
+from app.db.session import get_db, get_session_factory
 from app.models.user import User
 from app.schemas.submission import (
     SubmissionCreateRequest,
@@ -19,6 +20,7 @@ from app.services.submission_service import (
     create_submission,
     get_submission_detail,
     list_my_submissions,
+    stream_submission_events,
 )
 
 router = APIRouter(prefix="/api/submissions", tags=["submissions"])
@@ -91,4 +93,39 @@ def read_submission(
         db=db,
         submission_id=submission_id,
         current_user=current_user,
+    )
+
+
+@router.get(
+    "/{submission_id}/stream",
+    status_code=status.HTTP_200_OK,
+    summary="Stream real-time submission judging status via SSE",
+)
+def stream_submission(
+    submission_id: int = Path(..., gt=0, description="Submission ID"),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user_or_query_token),
+) -> StreamingResponse:
+    """Stream Server-Sent Events (SSE) for Pending -> Judging -> Completed/Failed updates."""
+    with session_factory() as db:
+        initial_detail = get_submission_detail(
+            db=db,
+            submission_id=submission_id,
+            current_user=current_user,
+        )
+
+    return StreamingResponse(
+        stream_submission_events(
+            submission_id=submission_id,
+            initial_detail=initial_detail,
+            session_factory=session_factory,
+            redis_client=redis_client,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

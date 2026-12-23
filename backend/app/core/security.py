@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Query, status
 import jwt
 from jwt import InvalidTokenError
 from sqlalchemy.orm import Session
@@ -270,3 +270,23 @@ def get_current_user(
             detail=f"Fallback user id={fallback_user_id} not found.",
         )
     return user
+
+
+def get_current_user_or_query_token(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> User:
+    """Resolve user via Authorization header or ?token= query param (for EventSource SSE)."""
+    if authorization is not None:
+        return _resolve_user_from_authorization(authorization, db, settings)
+    if token is not None and token.strip():
+        return _resolve_user_from_authorization(f"Bearer {token.strip()}", db, settings)
+    return get_current_user(
+        authorization=None,
+        x_user_id=x_user_id,
+        db=db,
+        settings=settings,
+    )

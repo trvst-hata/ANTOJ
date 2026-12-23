@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UnicodeText,
     create_engine,
     delete,
     func,
@@ -62,6 +63,7 @@ class Submission(Base):
     verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)
     execution_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     memory_kb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    compile_error: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
     )
@@ -77,6 +79,7 @@ class SubmissionResult(Base):
     test_case_id: Mapped[int] = mapped_column(Integer, ForeignKey("TestCases.id"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     execution_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memory_kb: Mapped[int | None] = mapped_column(Integer, nullable=True)
     actual_output: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -222,8 +225,9 @@ def save_judge_outcome(
     execution_time_ms: int | None,
     memory_kb: int | None,
     case_results: list[CaseExecutionResult],
+    compile_error: str | None = None,
 ) -> None:
-    """Atomically store final submission verdict/metrics and per-case results."""
+    """Atomically store final submission verdict/metrics, CE/RE detail, and per-case results."""
     session.execute(delete(SubmissionResult).where(SubmissionResult.submission_id == submission_id))
 
     for item in case_results:
@@ -238,6 +242,7 @@ def save_judge_outcome(
                 test_case_id=item.test_case_id,
                 status=item.status,
                 execution_time_ms=item.execution_time_ms,
+                memory_kb=item.memory_kb,
                 actual_output=truncated_output,
             )
         )
@@ -250,6 +255,7 @@ def save_judge_outcome(
             verdict=verdict,
             execution_time_ms=execution_time_ms,
             memory_kb=memory_kb,
+            compile_error=compile_error[:4000] if compile_error else None,
         )
     )
     session.commit()

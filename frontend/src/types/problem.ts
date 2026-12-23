@@ -119,6 +119,7 @@ export interface SubmissionDetail {
   verdict: JudgeVerdict | null;
   execution_time_ms: number | null;
   memory_kb: number | null;
+  compile_error?: string | null;
   passed_test_cases?: number;
   total_test_cases?: number;
   test_results?: SubmissionTestResult[];

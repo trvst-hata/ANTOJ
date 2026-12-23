@@ -242,7 +242,7 @@ def get_submission_detail(
                 status=res.status,
                 passed=passed,
                 execution_time_ms=res.execution_time_ms,
-                memory_kb=None,
+                memory_kb=res.memory_kb,
                 input_data=tc.input_data if is_sample else None,
                 expected_output=tc.expected_output if is_sample else None,
                 actual_output=res.actual_output if is_sample else None,
@@ -262,6 +262,7 @@ def get_submission_detail(
         verdict=submission.verdict,  # type: ignore[arg-type]
         execution_time_ms=submission.execution_time_ms,
         memory_kb=submission.memory_kb,
+        compile_error=submission.compile_error,
         passed_test_cases=passed_test_cases,
         total_test_cases=total_test_cases,
         test_results=test_results,

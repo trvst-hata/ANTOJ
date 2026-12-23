@@ -95,6 +95,7 @@ CREATE TABLE Submissions (
     verdict NVARCHAR(10) NULL, -- NULL or 'AC', 'WA', 'TLE', 'MLE', 'RE', 'CE'
     execution_time_ms INT NULL,
     memory_kb INT NULL,
+    compile_error NVARCHAR(MAX) NULL,
     created_at DATETIME2 NOT NULL CONSTRAINT DF_Submissions_created_at DEFAULT GETDATE()
 );
 GO
@@ -107,6 +108,7 @@ CREATE TABLE SubmissionResults (
     test_case_id INT NOT NULL FOREIGN KEY REFERENCES TestCases(id),
     status NVARCHAR(20) NOT NULL,
     execution_time_ms INT NULL,
+    memory_kb INT NULL,
     actual_output NVARCHAR(MAX) NULL
 );
 GO

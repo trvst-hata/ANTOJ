@@ -313,6 +313,35 @@ export function SubmissionDetailPage() {
                 </CardContent>
               </Card>
 
+              {/* Chi tiết lỗi biên dịch / thực thi (CE / RE) */}
+              {submission.compile_error && (
+                <Card className="border-violet-200 bg-violet-50/40">
+                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-violet-200 py-3">
+                    <CardTitle className="text-base font-semibold text-violet-900">
+                      Chi tiết lỗi biên dịch / thực thi ({submission.verdict ?? submission.status})
+                    </CardTitle>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard
+                          .writeText(submission.compile_error ?? '')
+                          .catch(() => setCopyError('Không thể sao chép nội dung lỗi.'));
+                      }}
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sao chép lỗi</span>
+                    </Button>
+                  </CardHeader>
+                  <CardContent className="p-4">
+                    <pre className="max-h-72 overflow-auto rounded-md border border-violet-200 bg-white p-3 font-mono text-xs leading-relaxed text-violet-950 whitespace-pre-wrap">
+                      <code>{submission.compile_error}</code>
+                    </pre>
+                  </CardContent>
+                </Card>
+              )}
+
               {/* Mã nguồn đã nộp */}
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-slate-200 py-3">
@@ -422,7 +451,9 @@ export function SubmissionDetailPage() {
                                 </TableCell>
                                 <TableCell className="text-right font-mono text-xs tabular-nums text-slate-600">
                                   {tc.memory_kb !== null
-                                    ? `${tc.memory_kb} KB`
+                                    ? tc.memory_kb >= 1024
+                                      ? `${(tc.memory_kb / 1024).toFixed(2)} MB`
+                                      : `${tc.memory_kb} KB`
                                     : '—'}
                                 </TableCell>
                                 <TableCell className="text-xs text-slate-600">

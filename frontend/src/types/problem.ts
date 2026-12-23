@@ -125,6 +125,7 @@ export interface TestCaseUploadResponse {
 
 export interface SubmissionCreatePayload {
   problem_id: number;
+  contest_id?: number;
   language: SupportedLanguage;
   source_code: string;
 }
@@ -133,6 +134,7 @@ export interface SubmissionCreateResult {
   submission_id: number;
   user_id: number;
   problem_id: number;
+  contest_id?: number | null;
   language: SupportedLanguage;
   status: SubmissionStatus | string;
   verdict: JudgeVerdict | null;

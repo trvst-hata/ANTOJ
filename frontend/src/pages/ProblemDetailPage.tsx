@@ -127,6 +127,11 @@ function getJudgeStage(status: string, verdict: JudgeVerdict | null): 1 | 2 | 3 
 export function ProblemDetailPage() {
   const { code = 'APLUSB' } = useParams<{ code: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const contestIdParam = searchParams.get('contestId');
+  const parsedContestId =
+    contestIdParam && /^\d+$/.test(contestIdParam)
+      ? Number(contestIdParam)
+      : undefined;
   const { status: authStatus } = useAuth();
 
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
@@ -457,6 +462,7 @@ export function ProblemDetailPage() {
     try {
       const created = await createSubmission({
         problem_id: problem.id,
+        contest_id: parsedContestId,
         language,
         source_code: currentSource,
       });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
-import { Check, Copy, Play, RotateCcw, RotateCw } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Check, CheckCircle2, Copy, Loader2, Play, RotateCcw, RotateCw, XCircle } from 'lucide-react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { fetchProblemDetail } from '@/services/problemService';
 import {
   createSubmission,
   fetchSubmissionDetail,
+  subscribeSubmissionStream,
 } from '@/services/submissionService';
 import type {
   JudgeVerdict,
@@ -115,8 +116,17 @@ function isTerminalStatus(status: string, verdict: JudgeVerdict | null): boolean
   return normalized === 'completed' || normalized === 'failed';
 }
 
+type TrackingMode = 'idle' | 'sse' | 'polling';
+
+function getJudgeStage(status: string, verdict: JudgeVerdict | null): 1 | 2 | 3 {
+  if (isTerminalStatus(status, verdict)) return 3;
+  if (status.trim().toLowerCase() === 'judging') return 2;
+  return 1;
+}
+
 export function ProblemDetailPage() {
   const { code = 'APLUSB' } = useParams<{ code: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { status: authStatus } = useAuth();
 
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
@@ -132,7 +142,8 @@ export function ProblemDetailPage() {
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [polling, setPolling] = useState(false);
+  const [trackingMode, setTrackingMode] = useState<TrackingMode>('idle');
+  const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submission, setSubmission] = useState<SubmissionDetail | null>(null);
 
@@ -141,6 +152,10 @@ export function ProblemDetailPage() {
   const monacoRef = useRef<Monaco | null>(null);
   const languageRef = useRef<SupportedLanguage>(language);
   languageRef.current = language;
+  const streamCleanupRef = useRef<(() => void) | null>(null);
+  const trackingStartRef = useRef<number | null>(null);
+
+  const polling = trackingMode !== 'idle';
 
   const handleEditorMount = useCallback((_editor: unknown, monaco: Monaco) => {
     monacoRef.current = monaco;
@@ -180,6 +195,10 @@ export function ProblemDetailPage() {
   }, [problemCode]);
 
   const stopPolling = useCallback(() => {
+    if (streamCleanupRef.current) {
+      streamCleanupRef.current();
+      streamCleanupRef.current = null;
+    }
     if (pollTimerRef.current !== null) {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
@@ -188,7 +207,7 @@ export function ProblemDetailPage() {
       pollAbortRef.current.abort();
       pollAbortRef.current = null;
     }
-    setPolling(false);
+    setTrackingMode('idle');
   }, []);
 
   useEffect(() => {
@@ -196,6 +215,19 @@ export function ProblemDetailPage() {
       stopPolling();
     };
   }, [stopPolling]);
+
+  useEffect(() => {
+    if (trackingMode === 'idle') return;
+    if (trackingStartRef.current === null) {
+      trackingStartRef.current = Date.now();
+    }
+    const timer = window.setInterval(() => {
+      if (trackingStartRef.current !== null) {
+        setElapsedMs(Date.now() - trackingStartRef.current);
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [trackingMode]);
 
   useEffect(() => {
     stopPolling();
@@ -247,55 +279,163 @@ export function ProblemDetailPage() {
     }
   }
 
-  function startPollingSubmission(submissionId: number) {
-    stopPolling();
-    setPolling(true);
-    let attempts = 0;
-
-    const pollOnce = async () => {
-      attempts += 1;
-      const controller = new AbortController();
-      pollAbortRef.current = controller;
-
-      try {
-        const detail = await fetchSubmissionDetail(
-          submissionId,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setSubmission(detail);
-
-        if (isTerminalStatus(detail.status, detail.verdict)) {
-          setPolling(false);
-          return;
-        }
-
-        if (attempts >= MAX_POLL_ATTEMPTS) {
-          setPolling(false);
-          setSubmitError(
-            'Quá thời gian chờ kết quả chấm. Vui lòng kiểm tra lại sau.',
-          );
-          return;
-        }
-
-        pollTimerRef.current = window.setTimeout(() => {
-          void pollOnce();
-        }, POLL_INTERVAL_MS);
-      } catch (err: unknown) {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.code === 'ABORTED') return;
-        setPolling(false);
-        setSubmitError(
-          err instanceof Error
-            ? err.message
-            : 'Mất kết nối khi theo dõi trạng thái bài nộp.',
-        );
+  const startPollingFallback = useCallback(
+    (submissionId: number) => {
+      stopPolling();
+      setTrackingMode('polling');
+      if (trackingStartRef.current === null) {
+        trackingStartRef.current = Date.now();
       }
-    };
+      let attempts = 0;
 
-    pollTimerRef.current = window.setTimeout(() => {
-      void pollOnce();
-    }, POLL_INTERVAL_MS);
+      const pollOnce = async () => {
+        attempts += 1;
+        const controller = new AbortController();
+        pollAbortRef.current = controller;
+
+        try {
+          const detail = await fetchSubmissionDetail(
+            submissionId,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          setSubmission(detail);
+
+          if (isTerminalStatus(detail.status, detail.verdict)) {
+            if (trackingStartRef.current !== null) {
+              setElapsedMs(Date.now() - trackingStartRef.current);
+            }
+            setTrackingMode('idle');
+            return;
+          }
+
+          if (attempts >= MAX_POLL_ATTEMPTS) {
+            setTrackingMode('idle');
+            setSubmitError(
+              'Quá thời gian chờ kết quả chấm. Bạn có thể bấm Kiểm tra lại.',
+            );
+            return;
+          }
+
+          pollTimerRef.current = window.setTimeout(() => {
+            void pollOnce();
+          }, POLL_INTERVAL_MS);
+        } catch (err: unknown) {
+          if (controller.signal.aborted) return;
+          if (err instanceof ApiError && err.code === 'ABORTED') return;
+          setTrackingMode('idle');
+          setSubmitError(
+            err instanceof Error
+              ? err.message
+              : 'Mất kết nối khi theo dõi trạng thái bài nộp.',
+          );
+        }
+      };
+
+      pollTimerRef.current = window.setTimeout(() => {
+        void pollOnce();
+      }, POLL_INTERVAL_MS);
+    },
+    [stopPolling],
+  );
+
+  const startRealtimeTracking = useCallback(
+    (submissionId: number) => {
+      stopPolling();
+      trackingStartRef.current = Date.now();
+      setElapsedMs(0);
+      setTrackingMode('sse');
+
+      let finalized = false;
+
+      const cleanup = subscribeSubmissionStream(submissionId, {
+        onStatus: (detail) => {
+          setSubmission(detail);
+          if (isTerminalStatus(detail.status, detail.verdict)) {
+            finalized = true;
+            if (trackingStartRef.current !== null) {
+              setElapsedMs(Date.now() - trackingStartRef.current);
+            }
+            stopPolling();
+          }
+        },
+        onDone: (detail) => {
+          finalized = true;
+          setSubmission(detail);
+          if (trackingStartRef.current !== null) {
+            setElapsedMs(Date.now() - trackingStartRef.current);
+          }
+          stopPolling();
+        },
+        onTimeout: () => {
+          finalized = true;
+          stopPolling();
+          setSubmitError(
+            'Quá thời gian chờ kết quả chấm. Bạn có thể bấm Kiểm tra lại.',
+          );
+        },
+        onError: () => {
+          if (finalized) return;
+          startPollingFallback(submissionId);
+        },
+      });
+
+      streamCleanupRef.current = cleanup;
+    },
+    [startPollingFallback, stopPolling],
+  );
+
+  const trackedSubmissionIdParam = searchParams.get('submission');
+
+  useEffect(() => {
+    if (!problem) return;
+    if (!trackedSubmissionIdParam || !/^\d+$/.test(trackedSubmissionIdParam)) {
+      return;
+    }
+
+    const targetId = Number(trackedSubmissionIdParam);
+    if (targetId <= 0 || submission?.submission_id === targetId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchSubmissionDetail(targetId, controller.signal)
+      .then((detail) => {
+        if (controller.signal.aborted) return;
+        if (detail.problem_id !== problem.id) return;
+        setSubmission(detail);
+        if (!isTerminalStatus(detail.status, detail.verdict)) {
+          startRealtimeTracking(detail.submission_id);
+        }
+      })
+      .catch(() => {
+        // Ignore stale or missing submission query parameter on reload.
+      });
+
+    return () => controller.abort();
+  }, [
+    problem,
+    startRealtimeTracking,
+    submission?.submission_id,
+    trackedSubmissionIdParam,
+  ]);
+
+  async function handleRefreshSubmission() {
+    if (!submission || trackingMode !== 'idle') return;
+    setSubmitError(null);
+    try {
+      const detail = await fetchSubmissionDetail(submission.submission_id);
+      setSubmission(detail);
+      if (!isTerminalStatus(detail.status, detail.verdict)) {
+        startRealtimeTracking(detail.submission_id);
+      }
+    } catch (err: unknown) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể kiểm tra lại trạng thái bài nộp.',
+      );
+    }
   }
 
   async function handleSubmitSolution() {
@@ -335,8 +475,17 @@ export function ProblemDetailPage() {
         created_at: created.created_at,
       });
 
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('submission', String(created.submission_id));
+          return next;
+        },
+        { replace: true },
+      );
+
       if (!isTerminalStatus(created.status, created.verdict)) {
-        startPollingSubmission(created.submission_id);
+        startRealtimeTracking(created.submission_id);
       }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
@@ -674,37 +823,132 @@ export function ProblemDetailPage() {
               </Alert>
             )}
 
-            {submission && verdictMeta && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="font-mono text-xs tabular-nums text-slate-500">
-                    Submission #{submission.submission_id}
-                  </span>
-                  <Badge variant={verdictMeta.variant}>
-                    {verdictMeta.label}
-                  </Badge>
-                </div>
+            {submission && verdictMeta && (() => {
+              const stage = getJudgeStage(submission.status, submission.verdict);
+              const isTerminal = isTerminalStatus(
+                submission.status,
+                submission.verdict,
+              );
+              const isFailed =
+                submission.status.trim().toLowerCase() === 'failed' ||
+                (submission.verdict !== null && submission.verdict !== 'AC');
 
-                <div className="flex items-center gap-4 font-mono text-xs tabular-nums text-slate-600">
-                  <span>
-                    Thời gian:{' '}
-                    <strong className="text-slate-900">
-                      {submission.execution_time_ms !== null
-                        ? `${submission.execution_time_ms} ms`
-                        : '—'}
-                    </strong>
-                  </span>
-                  <span>
-                    Bộ nhớ:{' '}
-                    <strong className="text-slate-900">
-                      {submission.memory_kb !== null
-                        ? `${submission.memory_kb} KB`
-                        : '—'}
-                    </strong>
-                  </span>
+              return (
+                <div className="space-y-2.5 rounded-md border border-slate-200 bg-white px-3 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-xs tabular-nums text-slate-500">
+                        Submission #{submission.submission_id}
+                      </span>
+                      <Badge variant={verdictMeta.variant}>
+                        {verdictMeta.label}
+                      </Badge>
+                      {trackingMode !== 'idle' && (
+                        <span className="inline-flex items-center gap-1.5 rounded border border-[#1fa6a0]/30 bg-[#1fa6a0]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#198f8a]">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#1fa6a0]" />
+                          {trackingMode === 'sse'
+                            ? 'Trực tiếp (SSE)'
+                            : 'Đang cập nhật (Polling)'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums text-slate-600">
+                      {elapsedMs > 0 && (
+                        <span>
+                          Chờ:{' '}
+                          <strong className="text-slate-900">
+                            {(elapsedMs / 1000).toFixed(1)}s
+                          </strong>
+                        </span>
+                      )}
+                      <span>
+                        Thời gian:{' '}
+                        <strong className="text-slate-900">
+                          {submission.execution_time_ms !== null
+                            ? `${submission.execution_time_ms} ms`
+                            : '—'}
+                        </strong>
+                      </span>
+                      <span>
+                        Bộ nhớ:{' '}
+                        <strong className="text-slate-900">
+                          {submission.memory_kb !== null
+                            ? `${submission.memory_kb} KB`
+                            : '—'}
+                        </strong>
+                      </span>
+                      {!isTerminal && trackingMode === 'idle' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => void handleRefreshSubmission()}
+                        >
+                          <RotateCw className="h-3 w-3" aria-hidden="true" />
+                          Kiểm tra lại
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Thanh tiến trình 3 bước theo thời gian thực (US-05) */}
+                  <div
+                    aria-label="Tiến trình chấm bài"
+                    className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2 text-[11px]"
+                  >
+                    <div className="flex items-center gap-1.5 font-medium text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>1. Đã vào hàng đợi</span>
+                    </div>
+
+                    <div
+                      className={
+                        stage >= 3
+                          ? 'flex items-center gap-1.5 font-medium text-emerald-700'
+                          : stage === 2
+                            ? 'flex items-center gap-1.5 font-medium text-[#198f8a]'
+                            : 'flex items-center gap-1.5 text-slate-400'
+                      }
+                    >
+                      {stage === 2 ? (
+                        <Loader2
+                          className="h-3.5 w-3.5 shrink-0 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : stage >= 3 ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <span className="h-3 w-3 shrink-0 rounded-full border border-slate-300" />
+                      )}
+                      <span>2. Đang chấm Sandbox</span>
+                    </div>
+
+                    <div
+                      className={
+                        stage >= 3
+                          ? isFailed
+                            ? 'flex items-center gap-1.5 font-medium text-rose-700'
+                            : 'flex items-center gap-1.5 font-medium text-emerald-700'
+                          : 'flex items-center gap-1.5 text-slate-400'
+                      }
+                    >
+                      {stage >= 3 ? (
+                        isFailed ? (
+                          <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )
+                      ) : (
+                        <span className="h-3 w-3 shrink-0 rounded-full border border-slate-300" />
+                      )}
+                      <span>3. Kết quả chấm</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </section>

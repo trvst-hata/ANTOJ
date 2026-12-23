@@ -28,6 +28,10 @@ class DummyRedis:
         self.items.append((key, value))
         return len(self.items)
 
+    def publish(self, channel: str, message: str) -> int:
+        self.items.append((channel, message))
+        return 1
+
     def ping(self) -> bool:
         return True
 

@@ -22,7 +22,10 @@ from app.schemas.problem import (
     ProblemDifficulty,
     ProblemListResponse,
     ProblemManageResponse,
+    ProblemSortBy,
+    ProblemStatusFilter,
     ProblemUpdateRequest,
+    SortOrder,
     TestCaseManageResponse,
     TestCaseUploadResponse,
 )
@@ -215,17 +218,25 @@ def _extract_io_pairs(files: list[UploadFile]) -> list[tuple[str, str, str]]:
 def read_problems(
     search: str | None = Query(default=None, max_length=100),
     difficulty: ProblemDifficulty | None = Query(default=None),
+    status_filter: ProblemStatusFilter | None = Query(default=None),
+    sort_by: ProblemSortBy = Query(default="id"),
+    sort_order: SortOrder = Query(default="asc"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_bearer_user),
 ) -> ProblemListResponse:
-    """Return paginated public problems filtered by keyword and difficulty."""
+    """Return paginated public problems filtered by keyword, difficulty, status and sorting."""
     return list_public_problems(
         db,
         search=search,
         difficulty=difficulty,
+        status_filter=status_filter,
+        sort_by=sort_by,
+        sort_order=sort_order,
         page=page,
         page_size=page_size,
+        current_user=current_user,
     )
 
 

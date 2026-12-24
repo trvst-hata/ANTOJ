@@ -12,6 +12,7 @@ import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
+import { HomePage } from './pages/HomePage';
 
 function AppRoutes() {
   const { status } = useAuth();
@@ -60,6 +61,7 @@ function AppRoutes() {
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
+      <Route path="/" element={<HomePage />} />
       <Route
         path="/submissions"
         element={

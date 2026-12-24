@@ -7,6 +7,7 @@ import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
+import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
@@ -60,6 +61,7 @@ function AppRoutes() {
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
+      <Route path="/admin/problems" element={<AdminProblemsPage/>} />
       <Route
         path="/submissions"
         element={

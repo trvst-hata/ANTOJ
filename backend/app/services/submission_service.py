@@ -25,6 +25,7 @@ from app.schemas.submission import (
     SubmissionSummaryResponse,
     SubmissionTestResultResponse,
 )
+from app.services.contest_service import enforce_contest_submission_window
 from app.services.queue_service import JudgeQueueProducer
 
 
@@ -52,6 +53,12 @@ def create_submission(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Problem {payload.problem_id} not found.",
         )
+
+    enforce_contest_submission_window(
+        db,
+        problem_id=problem.id,
+        user_id=current_user.id,
+    )
 
     submission = Submission(
         user_id=current_user.id,

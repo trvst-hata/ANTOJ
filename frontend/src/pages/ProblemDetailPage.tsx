@@ -1,4 +1,3 @@
-import ProblemSubmissionsTabs from "@/components/ProblemSubmissionsTabs";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import {
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { TagBadge } from '@/components/TagBadge';
+import ProblemSubmissionsTabs from '@/components/ProblemSubmissionsTabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -947,8 +947,9 @@ export function ProblemDetailPage() {
               <Link to="/login" className="oj-link font-medium">
                 Đăng nhập để nộp bài
               </Link>
-            )}<ProblemSubmissionsTabs problemId={problem.id} problemRef={problem.code} />
+            )}
           </div>
+          <ProblemSubmissionsTabs problemId={problem.id} problemRef={problem.code} />
         </section>
       </div>
     </main>

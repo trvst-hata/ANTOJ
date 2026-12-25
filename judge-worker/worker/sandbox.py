@@ -1,4 +1,4 @@
-"""Isolated Docker sandbox compiler and test-case runner for C++ and Python."""
+"""Isolated Docker sandbox compiler and test-case runner for C, C++, Python, Java, and JavaScript."""
 
 from dataclasses import dataclass
 import json
@@ -118,6 +118,41 @@ class DockerSandboxRunner:
         )
         return proc.returncode == 0 and proc.stdout.strip().lower() == "true"
 
+    def _check_python_syntax(self, work_dir: Path, submission_id: int) -> tuple[bool, str | None]:
+        container_name = f"antoj-pycheck-{submission_id}-{uuid.uuid4().hex[:8]}"
+        cmd = [
+            *self._base_security_flags(
+                container_name=container_name,
+                memory_mb=self._settings.compile_memory_mb,
+                tmpfs_opt="/tmp:rw,nosuid,nodev,size=32m",
+            ),
+            "-v",
+            f"{work_dir}:/work:ro",
+            self._settings.sandbox_image,
+            "python3",
+            "-c",
+            "import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), filename=sys.argv[1])",
+            "/work/solution.py",
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            self._force_remove_container(container_name)
+            return False, "Python syntax check timed out."
+        finally:
+            self._force_remove_container(container_name)
+
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "Python syntax error.").strip()
+            return False, err[:2000]
+        return True, None
+
     def _compile_source(
         self, work_dir: Path, submission_id: int, language: str
     ) -> tuple[bool, str | None]:
@@ -125,6 +160,7 @@ class DockerSandboxRunner:
         compile_cmd = spec["compile_cmd"]
         if not compile_cmd:
             return True, None
+
         os.chmod(work_dir, 0o777)
         container_name = f"antoj-compile-{submission_id}-{uuid.uuid4().hex[:8]}"
         cmd = [
@@ -319,7 +355,12 @@ class DockerSandboxRunner:
             src_path = work_dir / str(spec["source_file"])
             src_path.write_text(ctx.source_code, encoding="utf-8")
             os.chmod(src_path, 0o644)
-            compiled, compile_err = self._compile_source(work_dir, ctx.submission_id, ctx.language)
+
+            if ctx.language == "python":
+                compiled, compile_err = self._check_python_syntax(work_dir, ctx.submission_id)
+            else:
+                compiled, compile_err = self._compile_source(work_dir, ctx.submission_id, ctx.language)
+
             if not compiled:
                 return JudgeOutcome(
                     status="Completed",
@@ -334,6 +375,7 @@ class DockerSandboxRunner:
             max_time_ms = 0
             max_memory_kb = 0
             final_verdict = "AC"
+            error_detail: str | None = None
 
             for case in ctx.test_cases:
                 res = self._run_single_case(
@@ -352,6 +394,8 @@ class DockerSandboxRunner:
                 max_memory_kb = max(max_memory_kb, res.memory_kb)
                 if res.status != "AC":
                     final_verdict = res.status
+                    if res.status == "RE" and res.actual_output:
+                        error_detail = f"Test #{case.order_index} (RE): {res.actual_output.strip()}"[:2000]
                     break
 
             return JudgeOutcome(
@@ -360,6 +404,7 @@ class DockerSandboxRunner:
                 execution_time_ms=max_time_ms,
                 memory_kb=max_memory_kb,
                 case_results=case_results,
+                detail=error_detail,
             )
         finally:
             shutil.rmtree(job_root, ignore_errors=True)

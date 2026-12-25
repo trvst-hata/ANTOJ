@@ -40,6 +40,9 @@ class StatusFakeRedis:
         self.queue_items.append(value)
         return len(self.queue_items)
 
+    def publish(self, channel: str, message: str) -> int:
+        return 1
+
 
 @pytest.fixture()
 def env():

@@ -9,6 +9,7 @@ import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
 import { ContestsPage } from './pages/ContestsPage';
+import { CoursesPage } from './pages/CoursesPage';
 import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
@@ -63,6 +64,7 @@ function AppRoutes() {
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route path="/status" element={<SystemStatusPage />} />
+      <Route path="/courses" element={<CoursesPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
       <Route

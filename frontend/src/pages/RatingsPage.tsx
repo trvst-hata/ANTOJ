@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Award, Search, Trophy } from 'lucide-react';
+import { Award, HeartHandshake, Search, Star, Trophy, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { fetchLeaderboard } from '@/services/ratingService';
-import type { LeaderboardResponse } from '@/types/rating';
+import type { LeaderboardResponse, LeaderboardSortBy } from '@/types/rating';
 import { getRatingTierMeta, RATING_TIERS } from '@/utils/ratingTier';
 
+const TABS: Array<{ key: LeaderboardSortBy; label: string; icon: typeof Trophy }> = [
+  { key: 'rating', label: 'Theo Rating', icon: Star },
+  { key: 'score', label: 'Theo Tổng điểm', icon: Trophy },
+  { key: 'contribution', label: 'Theo Đóng góp', icon: HeartHandshake },
+];
+
 export function RatingsPage() {
+  const [sortBy, setSortBy] = useState<LeaderboardSortBy>('rating');
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +28,7 @@ export function RatingsPage() {
       setError(null);
       try {
         const res = await fetchLeaderboard(
-          { limit: 100, search: searchQuery, tier: tierFilter },
+          { limit: 100, search: searchQuery, tier: tierFilter, sort_by: sortBy },
           signal,
         );
         if (!signal?.aborted) setData(res);
@@ -34,7 +41,7 @@ export function RatingsPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [searchQuery, tierFilter],
+    [searchQuery, tierFilter, sortBy],
   );
 
   useEffect(() => {
@@ -53,16 +60,36 @@ export function RatingsPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-6 sm:px-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
-            <Trophy className="h-6 w-6 text-amber-500" />
-            Bảng xếp hạng Rating
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Xếp hạng thí sinh theo điểm Elo cập nhật sau mỗi kỳ thi Rated trên hệ thống ANTOJ.
-          </p>
-        </div>
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
+          <Trophy className="h-6 w-6 text-amber-500" />
+          Bảng xếp hạng
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Xếp hạng thành viên ANTOJ theo điểm Elo Rating, tổng điểm bài tập đã giải và đóng góp cộng đồng.
+        </p>
+      </div>
+
+      {/* 3 Ranking Mode Tabs */}
+      <div className="oj-panel flex items-center gap-1 overflow-x-auto p-1.5">
+        {TABS.map((t) => {
+          const active = sortBy === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setSortBy(t.key)}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-3.5 py-2 text-xs font-semibold transition ${
+                active
+                  ? 'bg-[#0f766e] text-white'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <t.icon className="h-3.5 w-3.5" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {myRank && myTier && (
@@ -70,17 +97,17 @@ export function RatingsPage() {
           <div className="flex flex-wrap items-center gap-3">
             <Award className="h-5 w-5 text-[#0f766e]" />
             <span>
-              Vị trí của bạn:{' '}
+              Vị trí hiện tại:{' '}
               <strong className="font-mono text-slate-900">#{myRank.rank}</strong>
             </span>
             <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${myTier.badgeClass}`}>
               {myTier.name}
             </span>
-            <span className={`font-mono font-bold ${myTier.textClass}`}>
-              {myRank.rating}
-            </span>
-            <span className="text-xs text-slate-500">
-              (Cao nhất: {myRank.max_rating} · {myRank.solved_count} AC · {myRank.contests_rated} kỳ thi)
+            <span className="text-xs text-slate-600">
+              Rating: <strong className={`font-mono ${myTier.textClass}`}>{myRank.rating}</strong>
+              {' · '}Tổng điểm: <strong className="font-mono text-slate-900">{myRank.total_score}</strong>
+              {' · '}Đóng góp: <strong className="font-mono text-emerald-700">{myRank.contribution}</strong>
+              {' · '}{myRank.solved_count} AC
             </span>
           </div>
           <Link
@@ -101,7 +128,7 @@ export function RatingsPage() {
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo username..."
+              placeholder="Tìm theo username hoặc tên hiển thị..."
               className="h-9 w-full rounded-md border border-[#dfe3ea] bg-slate-50 pl-8 pr-3 text-sm focus:border-[#1fa6a0] focus:bg-white focus:outline-none"
             />
           </div>
@@ -138,9 +165,15 @@ export function RatingsPage() {
                 <th className="px-4 py-3 font-semibold">Hạng</th>
                 <th className="px-4 py-3 font-semibold">Thành viên</th>
                 <th className="px-4 py-3 font-semibold">Bậc</th>
-                <th className="px-4 py-3 text-right font-semibold">Rating</th>
-                <th className="px-4 py-3 text-right font-semibold">Cao nhất</th>
-                <th className="px-4 py-3 text-right font-semibold">Kỳ thi Rated</th>
+                <th className={`px-4 py-3 text-right font-semibold ${sortBy === 'rating' ? 'text-[#0f766e]' : ''}`}>
+                  Rating
+                </th>
+                <th className={`px-4 py-3 text-right font-semibold ${sortBy === 'score' ? 'text-[#0f766e]' : ''}`}>
+                  Tổng điểm
+                </th>
+                <th className={`px-4 py-3 text-right font-semibold ${sortBy === 'contribution' ? 'text-[#0f766e]' : ''}`}>
+                  Đóng góp
+                </th>
                 <th className="px-4 py-3 text-right font-semibold">Bài AC</th>
               </tr>
             </thead>
@@ -172,9 +205,27 @@ export function RatingsPage() {
                       <td className="px-4 py-2.5">
                         <Link
                           to={`/users/${u.username}`}
-                          className={`font-semibold hover:underline ${tier.textClass}`}
+                          className="inline-flex items-center gap-2 hover:underline"
                         >
-                          {u.username}
+                          {u.avatar_url ? (
+                            <img
+                              src={u.avatar_url}
+                              alt={u.username}
+                              className="h-7 w-7 rounded-full border border-slate-200 object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                              <User className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                          <div>
+                            <div className={`font-semibold leading-tight ${tier.textClass}`}>
+                              {u.username}
+                            </div>
+                            {u.display_name && (
+                              <div className="text-[11px] text-slate-500">{u.display_name}</div>
+                            )}
+                          </div>
                         </Link>
                       </td>
                       <td className="px-4 py-2.5">
@@ -184,14 +235,26 @@ export function RatingsPage() {
                           {tier.name}
                         </span>
                       </td>
-                      <td className={`px-4 py-2.5 text-right font-mono font-bold tabular-nums ${tier.textClass}`}>
+                      <td
+                        className={`px-4 py-2.5 text-right font-mono tabular-nums ${
+                          sortBy === 'rating' ? `font-bold ${tier.textClass}` : 'text-xs text-slate-600'
+                        }`}
+                      >
                         {u.rating}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-slate-600">
-                        {u.max_rating}
+                      <td
+                        className={`px-4 py-2.5 text-right font-mono tabular-nums ${
+                          sortBy === 'score' ? 'font-bold text-[#0f766e]' : 'text-xs text-slate-600'
+                        }`}
+                      >
+                        {u.total_score}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-slate-600">
-                        {u.contests_rated}
+                      <td
+                        className={`px-4 py-2.5 text-right font-mono tabular-nums ${
+                          sortBy === 'contribution' ? 'font-bold text-emerald-700' : 'text-xs text-slate-600'
+                        }`}
+                      >
+                        {u.contribution}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold tabular-nums text-emerald-700">
                         {u.solved_count}

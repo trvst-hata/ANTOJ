@@ -17,6 +17,7 @@ class ContestCreateRequest(BaseModel):
     start_time: datetime
     end_time: datetime
     is_rated: bool = True
+    password: str | None = Field(default=None, max_length=100)
 
 
 class ContestUpdateRequest(BaseModel):
@@ -27,6 +28,14 @@ class ContestUpdateRequest(BaseModel):
     start_time: datetime | None = None
     end_time: datetime | None = None
     is_rated: bool | None = None
+    password: str | None = Field(default=None, max_length=100)
+    clear_password: bool = False
+
+
+class ContestRegisterRequest(BaseModel):
+    """Optional password payload when registering for a password-protected contest."""
+
+    password: str | None = Field(default=None, max_length=100)
 
 
 class ContestProblemAttachRequest(BaseModel):
@@ -72,6 +81,7 @@ class ContestSummaryResponse(BaseModel):
     can_manage: bool = False
     is_rated: bool = True
     rating_calculated_at: datetime | None = None
+    has_password: bool = False
     created_by: int | None = None
     created_at: datetime
 

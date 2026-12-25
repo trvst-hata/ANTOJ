@@ -111,6 +111,10 @@ class UserResponse(BaseModel):
     rating: int = 0
     max_rating: int = 0
     contests_rated: int = 0
+    avatar_url: str | None = None
+    display_name: str | None = None
+    school: str | None = None
+    bio: str | None = None
     created_at: datetime
 
 

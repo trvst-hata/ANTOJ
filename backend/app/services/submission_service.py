@@ -126,6 +126,8 @@ def create_submission(
         source_code=payload.source_code,
         status="Pending",
         verdict=None,
+        score=0.0,
+        max_score=int(problem.max_score or 100),
     )
     db.add(submission)
     db.commit()
@@ -202,7 +204,7 @@ def list_my_submissions(
     total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
 
     rows = db.execute(
-        select(Submission, Problem.code, Problem.title)
+        select(Submission, Problem.code, Problem.title, Problem.max_score)
         .join(Problem, Problem.id == Submission.problem_id)
         .where(*filters)
         .order_by(Submission.created_at.desc(), Submission.id.desc())
@@ -239,24 +241,33 @@ def list_my_submissions(
         ).all()
         total_cases_map = {pid: int(count or 0) for pid, count in case_rows}
 
-    items = [
-        SubmissionSummaryResponse(
-            id=submission.id,
-            submission_id=submission.id,
-            problem_id=submission.problem_id,
-            problem_code=problem_code,
-            problem_title=problem_title,
-            language=submission.language,  # type: ignore[arg-type]
-            status=submission.status,
-            verdict=submission.verdict,  # type: ignore[arg-type]
-            execution_time_ms=submission.execution_time_ms,
-            memory_kb=submission.memory_kb,
-            passed_test_cases=passed_map.get(submission.id, 0),
-            total_test_cases=total_cases_map.get(submission.problem_id, 0),
-            created_at=submission.created_at,
+    items: list[SubmissionSummaryResponse] = []
+    for submission, problem_code, problem_title, prob_max_score in rows:
+        passed_cnt = passed_map.get(submission.id, 0)
+        total_cnt = total_cases_map.get(submission.problem_id, 0)
+        eff_max_score = int(submission.max_score or prob_max_score or 100)
+        raw_score = float(submission.score or 0.0)
+        if raw_score == 0.0 and total_cnt > 0 and passed_cnt > 0:
+            raw_score = round((passed_cnt / total_cnt) * eff_max_score, 2)
+        items.append(
+            SubmissionSummaryResponse(
+                id=submission.id,
+                submission_id=submission.id,
+                problem_id=submission.problem_id,
+                problem_code=problem_code,
+                problem_title=problem_title,
+                language=submission.language,  # type: ignore[arg-type]
+                status=submission.status,
+                verdict=submission.verdict,  # type: ignore[arg-type]
+                execution_time_ms=submission.execution_time_ms,
+                memory_kb=submission.memory_kb,
+                score=raw_score,
+                max_score=eff_max_score,
+                passed_test_cases=passed_cnt,
+                total_test_cases=total_cnt,
+                created_at=submission.created_at,
+            )
         )
-        for submission, problem_code, problem_title in rows
-    ]
 
     return SubmissionListResponse(
         items=items,
@@ -333,6 +344,13 @@ def get_submission_detail(
             )
         )
 
+    eff_max_score = int(
+        submission.max_score or (problem.max_score if problem is not None else 100) or 100
+    )
+    raw_score = float(submission.score or 0.0)
+    if raw_score == 0.0 and total_test_cases > 0 and passed_test_cases > 0:
+        raw_score = round((passed_test_cases / total_test_cases) * eff_max_score, 2)
+
     return SubmissionDetailResponse(
         id=submission.id,
         submission_id=submission.id,
@@ -346,6 +364,8 @@ def get_submission_detail(
         verdict=submission.verdict,  # type: ignore[arg-type]
         execution_time_ms=submission.execution_time_ms,
         memory_kb=submission.memory_kb,
+        score=raw_score,
+        max_score=eff_max_score,
         compile_error=submission.compile_error,
         passed_test_cases=passed_test_cases,
         total_test_cases=total_test_cases,

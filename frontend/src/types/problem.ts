@@ -14,7 +14,7 @@ export type ProblemSortBy =
 export type SortOrder = 'asc' | 'desc';
 export type SupportedLanguage = 'c' | 'cpp' | 'python' | 'java' | 'javascript';
 export type SubmissionStatus = 'Pending' | 'Judging' | 'Completed' | 'Failed';
-export type JudgeVerdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
+export type JudgeVerdict = 'AC' | 'PA' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
 export type RunCodeStatus = 'OK' | 'CE' | 'RE' | 'TLE' | 'MLE' | 'FAILED';
 
 export interface RunCodePayload {
@@ -61,6 +61,7 @@ export interface ProblemSummary {
   difficulty: ProblemDifficulty;
   time_limit_ms: number;
   memory_limit_mb: number;
+  max_score?: number;
   is_public: boolean;
   contest_id?: number | null;
   created_at: string;
@@ -137,6 +138,7 @@ export interface ProblemCreatePayload {
   difficulty: ProblemDifficulty;
   time_limit_ms: number;
   memory_limit_mb: number;
+  max_score?: number;
   is_public: boolean;
   contest_id?: number | null;
   tag_ids?: number[];
@@ -210,6 +212,8 @@ export interface SubmissionSummary {
   verdict: JudgeVerdict | null;
   execution_time_ms: number | null;
   memory_kb: number | null;
+  score?: number;
+  max_score?: number;
   passed_test_cases: number;
   total_test_cases: number;
   created_at: string;
@@ -242,6 +246,8 @@ export interface SubmissionDetail {
   verdict: JudgeVerdict | null;
   execution_time_ms: number | null;
   memory_kb: number | null;
+  score?: number;
+  max_score?: number;
   compile_error?: string | null;
   passed_test_cases?: number;
   total_test_cases?: number;

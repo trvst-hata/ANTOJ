@@ -50,11 +50,13 @@ export async function fetchContestStandings(
 
 export async function registerContest(
   contestId: number,
+  password?: string,
 ): Promise<ContestRegistrationResponse> {
-  return apiRequest<ContestRegistrationResponse>(
+  return apiRequest<ContestRegistrationResponse, { password?: string }>(
     `/api/contests/${contestId}/register`,
     {
       method: 'POST',
+      body: password !== undefined ? { password } : undefined,
     },
   );
 }

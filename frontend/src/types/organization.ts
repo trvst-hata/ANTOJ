@@ -195,6 +195,7 @@ export interface OrgProblemCreatePayload {
   difficulty?: ProblemDifficulty;
   time_limit_ms?: number;
   memory_limit_mb?: number;
+  max_score?: number;
   test_cases?: OrgTestCaseCreatePayload[];
 }
 
@@ -206,6 +207,7 @@ export interface OrgProblemItem {
   difficulty: string;
   time_limit_ms: number;
   memory_limit_mb: number;
+  max_score?: number;
   is_public: boolean;
   test_case_count: number;
   sample_count: number;
@@ -219,6 +221,7 @@ export interface OrgContestCreatePayload {
   start_time: string;
   end_time: string;
   is_rated?: boolean;
+  password?: string | null;
   problem_codes?: string[];
 }
 

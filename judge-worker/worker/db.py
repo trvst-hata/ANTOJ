@@ -8,6 +8,7 @@ from typing import Literal
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -38,6 +39,7 @@ class Problem(Base):
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     time_limit_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=1000)
     memory_limit_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=256)
+    max_score: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
 
 
 class TestCase(Base):
@@ -63,6 +65,8 @@ class Submission(Base):
     verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)
     execution_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     memory_kb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    max_score: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     compile_error: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
@@ -105,6 +109,7 @@ class SubmissionJobContext:
     time_limit_ms: int
     memory_limit_mb: int
     test_cases: list[TestCaseData]
+    max_score: int = 100
 
 
 @dataclass(frozen=True)
@@ -214,6 +219,7 @@ def load_submission_context(
         time_limit_ms=problem.time_limit_ms,
         memory_limit_mb=problem.memory_limit_mb,
         test_cases=test_cases,
+        max_score=int(problem.max_score or 100),
     )
 
 
@@ -226,8 +232,10 @@ def save_judge_outcome(
     memory_kb: int | None,
     case_results: list[CaseExecutionResult],
     compile_error: str | None = None,
+    score: float = 0.0,
+    max_score: int = 100,
 ) -> None:
-    """Atomically store final submission verdict/metrics, CE/RE detail, and per-case results."""
+    """Atomically store final submission verdict/metrics, score, CE/RE detail, and per-case results."""
     session.execute(delete(SubmissionResult).where(SubmissionResult.submission_id == submission_id))
 
     for item in case_results:
@@ -255,6 +263,8 @@ def save_judge_outcome(
             verdict=verdict,
             execution_time_ms=execution_time_ms,
             memory_kb=memory_kb,
+            score=score,
+            max_score=max_score,
             compile_error=compile_error[:4000] if compile_error else None,
         )
     )

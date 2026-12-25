@@ -25,6 +25,7 @@ class Contest(Base):
         Boolean, nullable=False, default=True, server_default=text("1")
     )
     rating_calculated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(Unicode(255), nullable=True)
     created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("Users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()

@@ -168,11 +168,17 @@ export function ContestDetailPage() {
       navigate('/login');
       return;
     }
+    let pw: string | undefined;
+    if (contest.has_password && !canManage) {
+      const entered = window.prompt(`Kỳ thi "${contest.title}" yêu cầu mật khẩu tham gia:`);
+      if (entered === null) return;
+      pw = entered;
+    }
     setRegistering(true);
     setErrorMessage(null);
     setFeedbackMessage(null);
     try {
-      const res = await registerContest(contest.id);
+      const res = await registerContest(contest.id, pw);
       setFeedbackMessage(res.message);
       await loadData();
     } catch (error: unknown) {
@@ -350,6 +356,15 @@ export function ContestDetailPage() {
               ) : (
                 <Badge variant="success" className="whitespace-nowrap">
                   Đang diễn ra
+                </Badge>
+              )}
+              {contest.has_password && (
+                <Badge
+                  variant="outline"
+                  className="whitespace-nowrap border-amber-300 bg-amber-50 text-amber-800"
+                >
+                  <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
+                  Có mật khẩu
                 </Badge>
               )}
               {contest.is_registered && (

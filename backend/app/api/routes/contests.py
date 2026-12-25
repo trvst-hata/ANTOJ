@@ -1,6 +1,6 @@
 """Contest management, registration, and ICPC leaderboard endpoints (ANTOJ-70)."""
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Body, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin_or_setter
@@ -14,6 +14,7 @@ from app.schemas.contest import (
     ContestListResponse,
     ContestProblemAttachRequest,
     ContestProblemItem,
+    ContestRegisterRequest,
     ContestRegistrationResponse,
     ContestStandingsResponse,
     ContestSummaryResponse,
@@ -152,10 +153,16 @@ def remove_problem_endpoint(
 )
 def register_contest_endpoint(
     contest_id: int = Path(..., gt=0),
+    payload: ContestRegisterRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_bearer_user),
 ) -> ContestRegistrationResponse:
-    return register_contest(db, contest_id=contest_id, current_user=current_user)
+    return register_contest(
+        db,
+        contest_id=contest_id,
+        current_user=current_user,
+        password=payload.password if payload is not None else None,
+    )
 
 
 @router.get(

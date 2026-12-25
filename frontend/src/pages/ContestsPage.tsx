@@ -54,6 +54,7 @@ export function ContestsPage() {
   const [startTime, setStartTime] = useState(() => toLocalDateTimeInput(30));
   const [endTime, setEndTime] = useState(() => toLocalDateTimeInput(150));
   const [isRated, setIsRated] = useState(true);
+  const [contestPassword, setContestPassword] = useState('');
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -104,16 +105,22 @@ export function ContestsPage() {
     return () => controller.abort();
   }, [loadContests, refreshNonce]);
 
-  async function handleRegister(contestId: number) {
+  async function handleRegister(contest: ContestSummary) {
     if (!isAuthenticated) {
       navigate('/login');
       return;
     }
-    setRegisteringId(contestId);
+    let pw: string | undefined;
+    if (contest.has_password && !canManage) {
+      const entered = window.prompt(`Kỳ thi "${contest.title}" yêu cầu mật khẩu tham gia:`);
+      if (entered === null) return;
+      pw = entered;
+    }
+    setRegisteringId(contest.id);
     setErrorMessage(null);
     setFeedbackMessage(null);
     try {
-      const res = await registerContest(contestId);
+      const res = await registerContest(contest.id, pw);
       setFeedbackMessage(res.message);
       setRefreshNonce((n) => n + 1);
     } catch (error: unknown) {
@@ -155,10 +162,12 @@ export function ContestsPage() {
         start_time: startDate.toISOString(),
         end_time: endDate.toISOString(),
         is_rated: isRated,
+        password: contestPassword.trim() || null,
       });
       setTitle('');
       setDescription('');
       setIsRated(true);
+      setContestPassword('');
       setIsCreateOpen(false);
       setFeedbackMessage(`Đã tạo kỳ thi "${created.title}".`);
       setRefreshNonce((n) => n + 1);
@@ -350,15 +359,30 @@ export function ContestsPage() {
                     />
                   </div>
                 </div>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={isRated}
-                    onChange={(e) => setIsRated(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-[#0f766e]"
-                  />
-                  <span>Tính điểm Rating (Rated)</span>
-                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={isRated}
+                      onChange={(e) => setIsRated(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#0f766e]"
+                    />
+                    <span>Tính điểm Rating (Rated)</span>
+                  </label>
+                  <div className="space-y-1">
+                    <Label htmlFor="contest-password" className="text-xs">
+                      Mật khẩu phòng thi (tuỳ chọn)
+                    </Label>
+                    <Input
+                      id="contest-password"
+                      type="password"
+                      placeholder="Để trống nếu thi mở"
+                      value={contestPassword}
+                      onChange={(e) => setContestPassword(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <Button
                     type="button"
@@ -430,6 +454,14 @@ export function ContestsPage() {
                           Unrated
                         </Badge>
                       )}
+                      {contest.has_password && (
+                        <Badge
+                          variant="outline"
+                          className="whitespace-nowrap border-amber-300 bg-amber-50 text-amber-800"
+                        >
+                          🔒 Có mật khẩu
+                        </Badge>
+                      )}
                       {contest.is_registered && (
                         <Badge variant="outline" className="whitespace-nowrap border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]">
                           Đã đăng ký
@@ -466,7 +498,7 @@ export function ContestsPage() {
                         size="sm"
                         className="h-8 whitespace-nowrap border-[#dfe3ea] bg-white text-xs"
                         disabled={registeringId === contest.id}
-                        onClick={() => void handleRegister(contest.id)}
+                        onClick={() => void handleRegister(contest)}
                       >
                         {registeringId === contest.id ? 'Đang đăng ký...' : 'Đăng ký'}
                       </Button>

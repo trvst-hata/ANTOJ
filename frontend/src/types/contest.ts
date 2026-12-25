@@ -30,6 +30,7 @@ export interface ContestSummary {
   can_manage?: boolean;
   is_rated?: boolean;
   rating_calculated_at?: string | null;
+  has_password?: boolean;
   created_by?: number | null;
   created_at: string;
 }
@@ -49,6 +50,7 @@ export interface ContestCreatePayload {
   start_time: string;
   end_time: string;
   is_rated?: boolean;
+  password?: string | null;
 }
 
 export interface ContestProblemAttachPayload {

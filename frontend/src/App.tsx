@@ -5,14 +5,17 @@ import RegisterPage from './app/auth/register';
 import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
 import { ContestsPage } from './pages/ContestsPage';
+import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
+import { HomePage } from './pages/HomePage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
-import { HomePage } from './pages/HomePage';
+import { SystemStatusPage } from './pages/SystemStatusPage';
 
 function AppRoutes() {
   const { status } = useAuth();
@@ -57,11 +60,13 @@ function AppRoutes() {
         path="/auth/forgot-password"
         element={<Navigate to="/forgot-password" replace />}
       />
+      <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
+      <Route path="/status" element={<SystemStatusPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
-      <Route path="/" element={<HomePage />} />
+      <Route path="/home" element={<HomePage />} />
       <Route
         path="/submissions"
         element={
@@ -77,6 +82,16 @@ function AppRoutes() {
         element={
           isAuthenticated ? (
             <SubmissionDetailPage />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
+      <Route
+        path="/admin/problems"
+        element={
+          isAuthenticated ? (
+            <AdminProblemsPage />
           ) : (
             <Navigate to="/login" replace />
           )
@@ -102,7 +117,7 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="flex min-h-svh flex-col bg-white text-slate-900">
+        <div className="flex min-h-svh flex-col bg-[#f5f6f8] text-slate-900">
           <TopBar />
           <AppRoutes />
         </div>

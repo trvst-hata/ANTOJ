@@ -1,8 +1,10 @@
 """Redis queue consumer loop and job processor for the ANTOJ judge worker."""
 
+from datetime import datetime, timezone
 import json
 import logging
 import signal
+import socket
 import time
 
 from redis import Redis
@@ -18,7 +20,24 @@ from worker.db import (
     mark_submission_failed,
     save_judge_outcome,
 )
-from worker.sandbox import DockerSandboxRunner
+from worker.sandbox import SUPPORTED_LANGUAGES, DockerSandboxRunner
+
+WORKER_HEARTBEAT_KEY = "antoj:worker:heartbeat"
+WORKER_HEARTBEAT_TTL_S = 30
+
+
+def publish_worker_heartbeat(redis_client: Redis, settings: WorkerSettings) -> None:
+    """Publish a short-lived worker heartbeat key to Redis for /api/system/status."""
+    payload = {
+        "hostname": socket.gethostname(),
+        "sandbox_image": settings.sandbox_image,
+        "supported_languages": list(SUPPORTED_LANGUAGES),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        redis_client.set(WORKER_HEARTBEAT_KEY, json.dumps(payload), ex=WORKER_HEARTBEAT_TTL_S)
+    except RedisError as exc:
+        logger.debug("Worker heartbeat publish skipped: %s", exc)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,11 +78,42 @@ def parse_job_submission_id(raw_payload: str) -> int:
     return submission_id
 
 
+def submission_events_channel(submission_id: int) -> str:
+    """Return the Redis Pub/Sub channel name for real-time submission updates."""
+    return f"antoj:submission:{submission_id}:events"
+
+
+def _publish_submission_event(
+    redis_client: Redis | None,
+    submission_id: int,
+    *,
+    status: str,
+    verdict: str | None = None,
+    execution_time_ms: int | None = None,
+    memory_kb: int | None = None,
+) -> None:
+    """Publish a real-time judging update to Redis Pub/Sub without failing the worker."""
+    if redis_client is None:
+        return
+    payload = {
+        "submission_id": submission_id,
+        "status": status,
+        "verdict": verdict,
+        "execution_time_ms": execution_time_ms,
+        "memory_kb": memory_kb,
+    }
+    try:
+        redis_client.publish(submission_events_channel(submission_id), json.dumps(payload))
+    except RedisError as exc:
+        logger.debug("Redis publish skipped for submission_id=%s: %s", submission_id, exc)
+
+
 def process_job(
     raw_payload: str,
     session_factory: sessionmaker[Session],
     runner: DockerSandboxRunner,
     settings: WorkerSettings,
+    redis_client: Redis | None = None,
 ) -> str | None:
     """Claim, judge inside Docker sandbox, and persist the outcome for one job."""
     submission_id = parse_job_submission_id(raw_payload)
@@ -77,9 +127,12 @@ def process_job(
             logger.info("Submission %s already Completed; skipping idempotently.", submission_id)
             return "SKIPPED"
 
+        _publish_submission_event(redis_client, submission_id, status="Judging")
+
         ctx = load_submission_context(session, submission_id, settings.testdata_dir)
         if ctx is None:
             mark_submission_failed(session, submission_id)
+            _publish_submission_event(redis_client, submission_id, status="Failed")
             logger.error("Problem or submission context missing for submission_id=%s.", submission_id)
             return "FAILED"
 
@@ -97,6 +150,7 @@ def process_job(
         logger.exception("Infrastructure error while judging submission_id=%s", submission_id)
         with session_factory() as session:
             mark_submission_failed(session, submission_id)
+        _publish_submission_event(redis_client, submission_id, status="Failed")
         return "FAILED"
 
     with session_factory() as session:
@@ -108,7 +162,17 @@ def process_job(
             execution_time_ms=outcome.execution_time_ms,
             memory_kb=outcome.memory_kb,
             case_results=outcome.case_results,
+            compile_error=outcome.detail,
         )
+
+    _publish_submission_event(
+        redis_client,
+        ctx.submission_id,
+        status=outcome.status,
+        verdict=outcome.verdict,
+        execution_time_ms=outcome.execution_time_ms,
+        memory_kb=outcome.memory_kb,
+    )
 
     logger.info(
         "Finished submission_id=%s -> status=%s verdict=%s time=%sms mem=%sKB",
@@ -146,6 +210,7 @@ def run_worker(settings: WorkerSettings | None = None) -> None:
     )
 
     while running:
+        publish_worker_heartbeat(redis_client, cfg)
         try:
             item = redis_client.blpop(cfg.judge_queue_key, timeout=cfg.redis_blpop_timeout_s)
         except RedisError as exc:
@@ -158,7 +223,7 @@ def run_worker(settings: WorkerSettings | None = None) -> None:
 
         _, raw_payload = item
         try:
-            process_job(raw_payload, session_factory, runner, cfg)
+            process_job(raw_payload, session_factory, runner, cfg, redis_client=redis_client)
         except Exception:
             logger.exception("Failed to process raw queue payload: %s", raw_payload[:200])
 

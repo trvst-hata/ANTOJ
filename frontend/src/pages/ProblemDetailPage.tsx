@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
-import { Check, Copy, Play, RotateCcw, RotateCw } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  History,
+  Loader2,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Terminal,
+  Trophy,
+} from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { TagBadge } from '@/components/TagBadge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
   SelectContent,
@@ -13,23 +24,58 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
 import { fetchProblemDetail } from '@/services/problemService';
-import {
-  createSubmission,
-  fetchSubmissionDetail,
-} from '@/services/submissionService';
+import { createSubmission, runCustomCode } from '@/services/submissionService';
 import type {
-  JudgeVerdict,
   ProblemDetail,
   ProblemDifficulty,
+  RunCodeResult,
+  RunCodeStatus,
   SubmissionDetail,
   SupportedLanguage,
 } from '@/types/problem';
+import { LANGUAGE_LABEL } from '@/utils/ojFormat';
+
+function draftStorageKey(problemCode: string, lang: SupportedLanguage): string {
+  return `antoj:draft:${problemCode.trim().toUpperCase()}:${lang}`;
+}
+
+function loadDraftOrStarter(problemCode: string, lang: SupportedLanguage): string {
+  try {
+    const saved = window.localStorage.getItem(draftStorageKey(problemCode, lang));
+    if (saved !== null) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return STARTER_CODE[lang];
+}
+
+const RUN_STATUS_META: Record<
+  RunCodeStatus,
+  { label: string; variant: 'success' | 'destructive' | 'warning' | 'violet' }
+> = {
+  OK: { label: 'OK · Chạy thành công', variant: 'success' },
+  CE: { label: 'CE · Lỗi biên dịch', variant: 'violet' },
+  RE: { label: 'RE · Lỗi thực thi', variant: 'violet' },
+  TLE: { label: 'TLE · Quá thời gian', variant: 'warning' },
+  MLE: { label: 'MLE · Quá bộ nhớ', variant: 'warning' },
+  FAILED: { label: 'Lỗi sandbox', variant: 'destructive' },
+};
 
 const STARTER_CODE: Record<SupportedLanguage, string> = {
+  c: `#include <stdio.h>
+
+int main(void) {
+    long long a, b;
+    if (scanf("%lld %lld", &a, &b) == 2) {
+        printf("%lld\\n", a + b);
+    }
+    return 0;
+}
+`,
   cpp: `#include <iostream>
 using namespace std;
 
@@ -57,14 +103,38 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 `,
+  java: `import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (sc.hasNextLong()) {
+            long a = sc.nextLong();
+            long b = sc.nextLong();
+            System.out.println(a + b);
+        }
+    }
+}
+`,
+  javascript: `const fs = require('fs');
+const data = fs.readFileSync(0, 'utf8').trim().split(/\\s+/);
+if (data.length >= 2) {
+  const a = BigInt(data[0]);
+  const b = BigInt(data[1]);
+  console.log((a + b).toString());
+}
+`,
 };
 
 const LANGUAGE_EDITOR_META: Record<
   SupportedLanguage,
   { monacoLanguage: string; fileName: string }
 > = {
+  c: { monacoLanguage: 'c', fileName: 'main.c' },
   cpp: { monacoLanguage: 'cpp', fileName: 'solution.cpp' },
   python: { monacoLanguage: 'python', fileName: 'solution.py' },
+  java: { monacoLanguage: 'java', fileName: 'Main.java' },
+  javascript: { monacoLanguage: 'javascript', fileName: 'solution.js' },
 };
 
 const EDITOR_OPTIONS = {
@@ -77,9 +147,6 @@ const EDITOR_OPTIONS = {
   automaticLayout: true,
 };
 
-const POLL_INTERVAL_MS = 1500;
-const MAX_POLL_ATTEMPTS = 40;
-
 const DIFFICULTY_META: Record<
   ProblemDifficulty,
   { label: string; variant: 'success' | 'warning' | 'destructive' }
@@ -89,34 +156,25 @@ const DIFFICULTY_META: Record<
   HARD: { label: 'Khó', variant: 'destructive' },
 };
 
-function verdictBadgeMeta(
-  status: string,
-  verdict: JudgeVerdict | null,
-): {
-  label: string;
-  variant: 'success' | 'destructive' | 'warning' | 'violet' | 'secondary' | 'default';
-} {
-  if (verdict === 'AC') return { label: 'AC · Accepted', variant: 'success' };
-  if (verdict === 'WA') return { label: 'WA · Wrong Answer', variant: 'destructive' };
-  if (verdict === 'TLE') return { label: 'TLE · Time Limit', variant: 'warning' };
-  if (verdict === 'MLE') return { label: 'MLE · Memory Limit', variant: 'warning' };
-  if (verdict === 'RE') return { label: 'RE · Runtime Error', variant: 'violet' };
-  if (verdict === 'CE') return { label: 'CE · Compile Error', variant: 'violet' };
-
-  const normalized = status.trim().toLowerCase();
-  if (normalized === 'judging') return { label: 'RUNNING', variant: 'default' };
-  if (normalized === 'failed') return { label: 'FAILED', variant: 'destructive' };
-  return { label: 'PENDING', variant: 'secondary' };
-}
-
-function isTerminalStatus(status: string, verdict: JudgeVerdict | null): boolean {
-  if (verdict !== null) return true;
-  const normalized = status.trim().toLowerCase();
-  return normalized === 'completed' || normalized === 'failed';
+function loadAllDrafts(problemCode: string): Record<SupportedLanguage, string> {
+  return {
+    c: loadDraftOrStarter(problemCode, 'c'),
+    cpp: loadDraftOrStarter(problemCode, 'cpp'),
+    python: loadDraftOrStarter(problemCode, 'python'),
+    java: loadDraftOrStarter(problemCode, 'java'),
+    javascript: loadDraftOrStarter(problemCode, 'javascript'),
+  };
 }
 
 export function ProblemDetailPage() {
   const { code = 'APLUSB' } = useParams<{ code: string }>();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const contestIdParam = searchParams.get('contestId');
+  const parsedContestId =
+    contestIdParam && /^\d+$/.test(contestIdParam)
+      ? Number(contestIdParam)
+      : undefined;
   const { status: authStatus } = useAuth();
 
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
@@ -128,182 +186,205 @@ export function ProblemDetailPage() {
   const [language, setLanguage] = useState<SupportedLanguage>('cpp');
   const [codeByLanguage, setCodeByLanguage] = useState<
     Record<SupportedLanguage, string>
-  >({ ...STARTER_CODE });
-
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  >(() => loadAllDrafts(code));
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [editorReady, setEditorReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [polling, setPolling] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submission, setSubmission] = useState<SubmissionDetail | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
-  const pollTimerRef = useRef<number | null>(null);
-  const pollAbortRef = useRef<AbortController | null>(null);
-  const monacoRef = useRef<Monaco | null>(null);
-  const languageRef = useRef<SupportedLanguage>(language);
-  languageRef.current = language;
+  const [customInput, setCustomInput] = useState('');
+  const [runningCode, setRunningCode] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [runResult, setRunResult] = useState<RunCodeResult | null>(null);
+  const draftTimerRef = useRef<number | null>(null);
 
-  const handleEditorMount = useCallback((_editor: unknown, monaco: Monaco) => {
-    monacoRef.current = monaco;
-  }, []);
+  const editorContainerRef = useRef<HTMLDivElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
-  const handleEditorChange = useCallback((value: string | undefined) => {
-    const activeLanguage = languageRef.current;
-    setCodeByLanguage((prev) => ({
-      ...prev,
-      [activeLanguage]: value ?? '',
-    }));
-  }, []);
-
-  const handleLanguageChange = useCallback((value: string) => {
-    if (value === 'cpp' || value === 'python') {
-      setLanguage(value);
-    }
-  }, []);
-
-  const problemCode = problem?.code ?? null;
-
+  // Reload drafts when navigating to a different problem
   useEffect(() => {
-    if (!problemCode) return;
-    const problemPrefix = `file:///${encodeURIComponent(problemCode)}/`;
+    setCodeByLanguage(loadAllDrafts(code));
+    setDraftSavedAt(null);
+    setRunResult(null);
+    setRunError(null);
+  }, [code]);
+
+  // Debounced auto-save draft to localStorage per problem & language
+  useEffect(() => {
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    const source = codeByLanguage[language];
+    draftTimerRef.current = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(draftStorageKey(code, language), source);
+        setDraftSavedAt(
+          new Date().toLocaleTimeString('vi-VN', {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        );
+      } catch {
+        // Ignore quota/storage errors
+      }
+    }, 350);
     return () => {
-      const monaco = monacoRef.current;
-      if (!monaco) return;
-      for (const model of monaco.editor.getModels()) {
-        if (
-          model.uri.toString().startsWith(problemPrefix) &&
-          !model.isDisposed()
-        ) {
-          model.dispose();
-        }
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current);
       }
     };
-  }, [problemCode]);
-
-  const stopPolling = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-    if (pollAbortRef.current) {
-      pollAbortRef.current.abort();
-      pollAbortRef.current = null;
-    }
-    setPolling(false);
-  }, []);
+  }, [code, language, codeByLanguage]);
 
   useEffect(() => {
     return () => {
-      stopPolling();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
     };
-  }, [stopPolling]);
+  }, []);
 
-  useEffect(() => {
-    stopPolling();
-    setSubmission(null);
-    setSubmitError(null);
-
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError(null);
-    setNotFound(false);
-
-    fetchProblemDetail(code, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setProblem(res);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.code === 'ABORTED') return;
-        if (err instanceof ApiError && err.status === 404) {
+  const loadProblem = useCallback(
+    async (signal: AbortSignal) => {
+      setLoading(true);
+      setLoadError(null);
+      setNotFound(false);
+      try {
+        const detail = await fetchProblemDetail(code, signal);
+        if (signal.aborted) return;
+        setProblem(detail);
+      } catch (error: unknown) {
+        if (signal.aborted) return;
+        if (error instanceof ApiError && error.code === 'ABORTED') return;
+        if (error instanceof ApiError && error.status === 404) {
           setNotFound(true);
           setProblem(null);
           return;
         }
         setLoadError(
-          err instanceof Error
-            ? err.message
-            : 'Không thể tải chi tiết đề bài. Vui lòng thử lại.',
+          error instanceof Error
+            ? error.message
+            : 'Không thể tải nội dung đề bài. Vui lòng thử lại.',
         );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
+      } finally {
+        if (!signal.aborted) {
           setLoading(false);
         }
-      });
+      }
+    },
+    [code],
+  );
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadProblem(controller.signal);
     return () => controller.abort();
-  }, [code, reloadNonce, stopPolling]);
+  }, [loadProblem, reloadNonce]);
 
-  async function handleCopy(key: string, text: string) {
+  function handleEditorBeforeMount(monaco: Monaco) {
+    monaco.editor.defineTheme('antoj-light', {
+      base: 'vs',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#ffffff',
+        'editor.lineHighlightBackground': '#f8fafc',
+        'editorLineNumber.foreground': '#94a3b8',
+        'editorLineNumber.activeForeground': '#0f172a',
+        'editorGutter.background': '#f8fafc',
+      },
+    });
+  }
+
+  function handleLanguageChange(nextLang: SupportedLanguage) {
+    setLanguage(nextLang);
+    setSubmitError(null);
+  }
+
+  function handleCodeChange(value: string | undefined) {
+    const nextValue = value ?? '';
+    setCodeByLanguage((prev) => ({
+      ...prev,
+      [language]: nextValue,
+    }));
+  }
+
+  function handleResetStarter() {
+    try {
+      window.localStorage.removeItem(draftStorageKey(code, language));
+    } catch {
+      // Ignore storage errors
+    }
+    setDraftSavedAt(null);
+    setCodeByLanguage((prev) => ({
+      ...prev,
+      [language]: STARTER_CODE[language],
+    }));
+    setSubmitError(null);
+  }
+
+  async function handleCopySample(key: string, text: string) {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? null : prev));
-      }, 1500);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedKey(null);
+      }, 1800);
     } catch {
-      setSubmitError('Trình duyệt không cho phép sao chép vào clipboard.');
+      setCopyError('Trình duyệt không cho phép sao chép tự động. Vui lòng chọn và Ctrl+C.');
     }
   }
 
-  function startPollingSubmission(submissionId: number) {
-    stopPolling();
-    setPolling(true);
-    let attempts = 0;
+  const handleRunCustomCode = useCallback(async () => {
+    setRunError(null);
+    setRunResult(null);
+    if (authStatus !== 'authenticated') {
+      setRunError('Vui lòng đăng nhập để chạy thử mã nguồn.');
+      return;
+    }
+    const source = codeByLanguage[language];
+    if (!source.trim()) {
+      setRunError('Mã nguồn không được để trống.');
+      return;
+    }
+    setRunningCode(true);
+    try {
+      const res = await runCustomCode({
+        language,
+        source_code: source,
+        custom_input: customInput,
+        time_limit_ms: problem?.time_limit_ms
+          ? Math.min(5000, Math.max(100, problem.time_limit_ms))
+          : 2000,
+        memory_limit_mb: problem?.memory_limit_mb
+          ? Math.min(512, Math.max(64, problem.memory_limit_mb))
+          : 256,
+      });
+      setRunResult(res);
+    } catch (error: unknown) {
+      setRunError(
+        error instanceof Error
+          ? error.message
+          : 'Không thể chạy thử mã nguồn. Vui lòng thử lại.',
+      );
+    } finally {
+      setRunningCode(false);
+    }
+  }, [authStatus, codeByLanguage, language, customInput, problem]);
 
-    const pollOnce = async () => {
-      attempts += 1;
-      const controller = new AbortController();
-      pollAbortRef.current = controller;
-
-      try {
-        const detail = await fetchSubmissionDetail(
-          submissionId,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setSubmission(detail);
-
-        if (isTerminalStatus(detail.status, detail.verdict)) {
-          setPolling(false);
-          return;
-        }
-
-        if (attempts >= MAX_POLL_ATTEMPTS) {
-          setPolling(false);
-          setSubmitError(
-            'Quá thời gian chờ kết quả chấm. Vui lòng kiểm tra lại sau.',
-          );
-          return;
-        }
-
-        pollTimerRef.current = window.setTimeout(() => {
-          void pollOnce();
-        }, POLL_INTERVAL_MS);
-      } catch (err: unknown) {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.code === 'ABORTED') return;
-        setPolling(false);
-        setSubmitError(
-          err instanceof Error
-            ? err.message
-            : 'Mất kết nối khi theo dõi trạng thái bài nộp.',
-        );
-      }
-    };
-
-    pollTimerRef.current = window.setTimeout(() => {
-      void pollOnce();
-    }, POLL_INTERVAL_MS);
-  }
-
-  async function handleSubmitSolution() {
-    if (!problem || submitting || polling) return;
+  async function handleSubmit() {
+    if (!problem) return;
     setSubmitError(null);
 
     if (authStatus !== 'authenticated') {
-      setSubmitError('Vui lòng đăng nhập trước khi nộp bài.');
+      navigate('/login');
       return;
     }
 
@@ -317,39 +398,39 @@ export function ProblemDetailPage() {
     try {
       const created = await createSubmission({
         problem_id: problem.id,
+        contest_id: parsedContestId,
         language,
         source_code: currentSource,
       });
 
-      setSubmission({
+      const initialSubmission: SubmissionDetail = {
         id: created.submission_id,
         submission_id: created.submission_id,
         user_id: created.user_id,
         problem_id: created.problem_id,
+        problem_code: problem.code,
+        problem_title: problem.title,
         language: created.language,
         source_code: currentSource,
         status: created.status,
         verdict: created.verdict,
         execution_time_ms: null,
         memory_kb: null,
+        passed_test_cases: 0,
+        total_test_cases: 0,
+        test_results: [],
         created_at: created.created_at,
-      });
+      };
 
-      if (!isTerminalStatus(created.status, created.verdict)) {
-        startPollingSubmission(created.submission_id);
-      }
-    } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        if (err.status === 401) {
-          setSubmitError('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
-        } else {
-          setSubmitError(err.message);
-        }
-      } else if (err instanceof Error) {
-        setSubmitError(err.message);
-      } else {
-        setSubmitError('Không thể gửi bài nộp. Vui lòng thử lại.');
-      }
+      navigate(`/submissions/${created.submission_id}`, {
+        state: { initialSubmission },
+      });
+    } catch (error: unknown) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : 'Không thể gửi bài nộp. Vui lòng thử lại.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -357,58 +438,48 @@ export function ProblemDetailPage() {
 
   if (loading) {
     return (
-      <main className="grid flex-1 grid-cols-1 lg:h-[calc(100vh-3rem)] lg:grid-cols-2 lg:overflow-hidden">
-        <section className="space-y-4 border-b border-slate-200 bg-white p-6 lg:border-r lg:border-b-0">
-          <div className="h-7 w-72 animate-pulse rounded bg-slate-200" />
-          <div className="h-4 w-48 animate-pulse rounded bg-slate-100" />
-          <div className="space-y-2 pt-4">
-            <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
-            <div className="h-4 w-5/6 animate-pulse rounded bg-slate-100" />
-            <div className="h-4 w-4/6 animate-pulse rounded bg-slate-100" />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+          <div className="oj-panel space-y-4 p-5">
+            <div className="h-6 w-48 animate-pulse rounded bg-slate-200" />
+            <div className="h-4 w-full animate-pulse rounded bg-slate-200" />
+            <div className="h-4 w-5/6 animate-pulse rounded bg-slate-200" />
+            <div className="h-28 w-full animate-pulse rounded bg-slate-200" />
           </div>
-          <div className="h-28 w-full animate-pulse rounded-lg border border-slate-200 bg-slate-50" />
-        </section>
-        <section className="flex flex-col bg-white p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="h-9 w-36 animate-pulse rounded bg-slate-100" />
-            <div className="h-9 w-28 animate-pulse rounded bg-slate-200" />
-          </div>
-          <div className="min-h-[380px] flex-1 animate-pulse rounded-md border border-slate-200 bg-slate-50" />
-        </section>
+          <div className="oj-panel h-[520px] animate-pulse bg-slate-100" />
+        </div>
       </main>
     );
   }
 
   if (notFound) {
     return (
-      <main className="mx-auto flex w-full max-w-3xl flex-1 items-start px-4 py-8 sm:px-6">
-        <Card className="w-full">
-          <CardHeader>
-            <CardTitle className="text-lg font-semibold text-[#1fa6a0]">
-              404 · Không tìm thấy đề bài
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-slate-600">
-              Bài tập <span className="font-mono font-semibold">{code}</span>{' '}
-              không tồn tại hoặc chưa được công khai.
-            </p>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/problems/APLUSB">Mở bài mẫu APLUSB</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6">
+        <div className="oj-panel p-8 text-center">
+          <h1 className="text-lg font-semibold text-slate-900">
+            Không tìm thấy bài tập <span className="font-mono">{code}</span>
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Bài tập có thể đã bị xóa hoặc đang ở trạng thái bản nháp riêng tư.
+          </p>
+          <Button asChild size="sm" className="mt-5">
+            <Link to="/problems">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Quay lại kho bài tập</span>
+            </Link>
+          </Button>
+        </div>
       </main>
     );
   }
 
   if (loadError || !problem) {
     return (
-      <main className="mx-auto flex w-full max-w-3xl flex-1 items-start px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6">
         <Alert variant="destructive">
           <AlertTitle>Không thể tải đề bài</AlertTitle>
           <AlertDescription className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <span>{loadError ?? 'Lỗi kết nối máy chủ.'}</span>
+            <span>{loadError ?? 'Đã xảy ra lỗi không xác định.'}</span>
             <Button
               type="button"
               variant="outline"
@@ -416,7 +487,7 @@ export function ProblemDetailPage() {
               onClick={() => setReloadNonce((n) => n + 1)}
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Thử lại
+              <span>Thử lại</span>
             </Button>
           </AlertDescription>
         </Alert>
@@ -428,286 +499,457 @@ export function ProblemDetailPage() {
     label: problem.difficulty,
     variant: 'secondary' as const,
   };
-  const isBusy = submitting || polling;
-  const verdictMeta = submission
-    ? verdictBadgeMeta(submission.status, submission.verdict)
-    : null;
+  const editorMeta = LANGUAGE_EDITOR_META[language];
 
   return (
-    <main className="grid flex-1 grid-cols-1 bg-white lg:h-[calc(100vh-3rem)] lg:grid-cols-2 lg:overflow-hidden">
-      {/* Cột trái: Đề bài & Test mẫu */}
-      <section className="overflow-y-auto border-b border-slate-200 p-6 lg:border-r lg:border-b-0">
-        <div className="space-y-5">
-          <div>
+    <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/problems" className="oj-link inline-flex items-center gap-1 font-medium">
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Bài tập</span>
+          </Link>
+          {parsedContestId !== undefined && (
+            <>
+              <span className="text-slate-400">/</span>
+              <Link
+                to={`/contests/${parsedContestId}`}
+                className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+              >
+                <Trophy className="h-3 w-3" aria-hidden="true" />
+                <span>Contest #{parsedContestId}</span>
+              </Link>
+            </>
+          )}
+          <span className="text-slate-400">/</span>
+          <span className="font-mono font-semibold text-slate-900">{problem.code}</span>
+        </div>
+
+        {authStatus === 'authenticated' && (
+          <Link
+            to={`/submissions?problem_id=${problem.id}`}
+            className="oj-link inline-flex items-center gap-1 font-medium"
+          >
+            <History className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Bài nộp của tôi</span>
+          </Link>
+        )}
+      </div>
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
+        <section className="oj-panel min-w-0 overflow-hidden">
+          <div className="border-b border-[#dfe3ea] bg-white px-5 py-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
+              <span className="rounded border border-[#dfe3ea] bg-slate-50 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
                 {problem.code}
               </span>
-              <Badge variant={diffMeta.variant}>{diffMeta.label}</Badge>
-              <span className="font-mono text-xs tabular-nums text-slate-500">
-                {problem.time_limit_ms} ms · {problem.memory_limit_mb} MB
-              </span>
+              <Badge variant={diffMeta.variant} className="whitespace-nowrap">
+                {diffMeta.label}
+              </Badge>
+              {!problem.is_public && (
+                <Badge variant="secondary" className="whitespace-nowrap">
+                  Bản nháp
+                </Badge>
+              )}
             </div>
-            <h1 className="mt-2 text-xl font-semibold text-[#1fa6a0]">
+            <h1 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
               {problem.title}
             </h1>
+            {problem.tags && problem.tags.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {problem.tags.map((tag) => (
+                  <TagBadge key={tag.id} tag={tag} />
+                ))}
+              </div>
+            )}
           </div>
 
-          <Separator />
+          <dl className="grid grid-cols-2 divide-x divide-y divide-[#dfe3ea] border-b border-[#dfe3ea] bg-[#f8fafc] text-xs sm:grid-cols-4 sm:divide-y-0">
+            <div className="px-3.5 py-2.5">
+              <dt className="text-[11px] uppercase tracking-wide text-slate-500">
+                Thời gian
+              </dt>
+              <dd className="mt-0.5 font-mono font-semibold tabular-nums text-slate-900">
+                {problem.time_limit_ms} ms
+              </dd>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <dt className="text-[11px] uppercase tracking-wide text-slate-500">
+                Bộ nhớ
+              </dt>
+              <dd className="mt-0.5 font-mono font-semibold tabular-nums text-slate-900">
+                {problem.memory_limit_mb} MB
+              </dd>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <dt className="text-[11px] uppercase tracking-wide text-slate-500">
+                Số AC
+              </dt>
+              <dd className="mt-0.5 font-mono font-semibold tabular-nums text-slate-900">
+                {problem.accepted_count ?? 0}
+              </dd>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <dt className="text-[11px] uppercase tracking-wide text-slate-500">
+                Tỉ lệ AC
+              </dt>
+              <dd className="mt-0.5 font-mono font-semibold tabular-nums text-slate-900">
+                {(problem.acceptance_rate ?? 0).toFixed(1)}%
+              </dd>
+            </div>
+          </dl>
 
-          <div className="space-y-4 text-sm leading-relaxed text-slate-800">
-            <div>
-              <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="space-y-5 px-5 py-5 text-sm leading-relaxed text-slate-800">
+            <section>
+              <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Mô tả đề bài
               </h2>
               <p className="whitespace-pre-wrap">{problem.description}</p>
-            </div>
+            </section>
 
             {problem.input_format && (
-              <div>
-                <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <section>
+                <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Định dạng Input
                 </h2>
                 <p className="whitespace-pre-wrap">{problem.input_format}</p>
-              </div>
+              </section>
             )}
 
             {problem.output_format && (
-              <div>
-                <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <section>
+                <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Định dạng Output
                 </h2>
                 <p className="whitespace-pre-wrap">{problem.output_format}</p>
-              </div>
+              </section>
             )}
 
             {problem.constraints && (
-              <div>
-                <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <section>
+                <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Ràng buộc
                 </h2>
-                <p className="font-mono text-xs whitespace-pre-wrap text-slate-700">
+                <pre className="whitespace-pre-wrap rounded border border-[#dfe3ea] bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800">
                   {problem.constraints}
+                </pre>
+              </section>
+            )}
+
+            <section className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Ví dụ mẫu ({problem.sample_test_cases.length})
+                </h2>
+                <span className="font-mono text-[11px] text-slate-500">
+                  C · C++ · Python · Java · JS
+                </span>
+              </div>
+
+              {copyError && (
+                <Alert variant="destructive">
+                  <AlertDescription className="text-xs">{copyError}</AlertDescription>
+                </Alert>
+              )}
+
+              {problem.sample_test_cases.length === 0 ? (
+                <p className="rounded border border-dashed border-[#dfe3ea] bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                  Bài tập này chưa có test mẫu công khai.
                 </p>
-              </div>
-            )}
-          </div>
-
-          <Separator />
-
-          <div className="space-y-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Ví dụ mẫu ({problem.sample_test_cases.length})
-            </h2>
-
-            {problem.sample_test_cases.length === 0 ? (
-              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                Bài tập này chưa có ví dụ mẫu công khai.
-              </p>
-            ) : (
-              problem.sample_test_cases.map((tc, index) => {
-                const inputCopyKey = `in-${tc.id}`;
-                const outputCopyKey = `out-${tc.id}`;
-
-                return (
-                  <Card key={tc.id}>
-                    <CardHeader className="border-b border-slate-200 px-4 py-2.5">
-                      <CardTitle className="font-mono text-xs font-semibold text-slate-700">
+              ) : (
+                problem.sample_test_cases.map((tc, index) => {
+                  const inKey = `in-${tc.id}`;
+                  const outKey = `out-${tc.id}`;
+                  return (
+                    <div
+                      key={tc.id}
+                      className="overflow-hidden rounded border border-[#dfe3ea]"
+                    >
+                      <div className="border-b border-[#dfe3ea] bg-[#f8fafc] px-3 py-1.5 text-xs font-semibold text-slate-700">
                         Ví dụ #{index + 1}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-medium text-slate-600">
-                            Input
-                          </span>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            onClick={() =>
-                              void handleCopy(inputCopyKey, tc.input_data)
-                            }
-                          >
-                            {copiedKey === inputCopyKey ? (
-                              <>
-                                <Check
-                                  className="h-3 w-3 text-emerald-600"
-                                  aria-hidden="true"
-                                />
-                                <span>Đã sao chép</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" aria-hidden="true" />
-                                <span>Sao chép</span>
-                              </>
-                            )}
-                          </Button>
-                        </div>
-                        <pre className="min-h-[2.25rem] overflow-x-auto rounded border border-slate-200 bg-slate-100 p-2.5 font-mono text-xs text-slate-900">
-                          {tc.input_data}
-                        </pre>
                       </div>
-
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-medium text-slate-600">
-                            Output
-                          </span>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            onClick={() =>
-                              void handleCopy(outputCopyKey, tc.expected_output)
-                            }
-                          >
-                            {copiedKey === outputCopyKey ? (
-                              <>
-                                <Check
-                                  className="h-3 w-3 text-emerald-600"
-                                  aria-hidden="true"
-                                />
-                                <span>Đã sao chép</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" aria-hidden="true" />
-                                <span>Sao chép</span>
-                              </>
-                            )}
-                          </Button>
+                      <div className="grid divide-y divide-[#dfe3ea] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                        <div className="min-w-0">
+                          <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5">
+                            <span className="text-[11px] font-semibold uppercase text-slate-500">
+                              Input
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopySample(inKey, tc.input_data)}
+                              className="inline-flex items-center gap-1 rounded border border-[#dfe3ea] bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              {copiedKey === inKey ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                                  <span className="text-emerald-700">Đã chép</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                  <span>Sao chép</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <pre className="overflow-x-auto bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900">
+                            {tc.input_data || '(trống)'}
+                          </pre>
                         </div>
-                        <pre className="min-h-[2.25rem] overflow-x-auto rounded border border-slate-200 bg-slate-100 p-2.5 font-mono text-xs text-slate-900">
-                          {tc.expected_output}
-                        </pre>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5">
+                            <span className="text-[11px] font-semibold uppercase text-slate-500">
+                              Output
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopySample(outKey, tc.expected_output)}
+                              className="inline-flex items-center gap-1 rounded border border-[#dfe3ea] bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              {copiedKey === outKey ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                                  <span className="text-emerald-700">Đã chép</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                  <span>Sao chép</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <pre className="overflow-x-auto bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900">
+                            {tc.expected_output || '(trống)'}
+                          </pre>
+                        </div>
                       </div>
-                    </CardContent>
-                  </Card>
-                );
-              })
-            )}
+                    </div>
+                  );
+                })
+              )}
+            </section>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Cột phải: Monaco Editor + Nộp bài + Trạng thái chấm */}
-      <section className="flex min-h-[480px] flex-col overflow-hidden bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Select
-              value={language}
-              disabled={isBusy}
-              onValueChange={handleLanguageChange}
-            >
-              <SelectTrigger
-                aria-label="Chọn ngôn ngữ lập trình"
-                className="w-40"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="cpp">C++ (GCC)</SelectItem>
-                <SelectItem value="python">Python 3</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isBusy}
-              onClick={() =>
-                setCodeByLanguage((prev) => ({
-                  ...prev,
-                  [language]: STARTER_CODE[language],
-                }))
-              }
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Đặt lại mẫu
-            </Button>
-          </div>
-
-          <Button
-            type="button"
-            disabled={isBusy}
-            onClick={() => void handleSubmitSolution()}
-          >
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            {submitting
-              ? 'Đang gửi bài...'
-              : polling
-                ? 'Đang chấm bài...'
-                : 'Nộp bài'}
-          </Button>
-        </div>
-
-        <div className="min-h-[320px] flex-1">
-          <Editor
-            height="100%"
-            path={`file:///${encodeURIComponent(problem.code)}/${LANGUAGE_EDITOR_META[language].fileName}`}
-            language={LANGUAGE_EDITOR_META[language].monacoLanguage}
-            value={codeByLanguage[language]}
-            theme="vs"
-            saveViewState
-            loading={
-              <div className="flex h-full items-center justify-center text-sm text-slate-500">
-                Đang tải trình soạn thảo...
+        <section className="oj-panel flex min-w-0 flex-col overflow-hidden lg:sticky lg:top-16">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfe3ea] bg-[#f8fafc] px-3 py-2">
+            <div className="flex items-center gap-2">
+              <div className="w-40">
+                <Select
+                  value={language}
+                  onValueChange={(value) =>
+                    handleLanguageChange(value as SupportedLanguage)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Chọn ngôn ngữ lập trình"
+                    className="h-8 bg-white text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="c">{LANGUAGE_LABEL.c ?? 'C (GCC)'}</SelectItem>
+                    <SelectItem value="cpp">{LANGUAGE_LABEL.cpp ?? 'C++ (G++)'}</SelectItem>
+                    <SelectItem value="python">{LANGUAGE_LABEL.python ?? 'Python 3'}</SelectItem>
+                    <SelectItem value="java">{LANGUAGE_LABEL.java ?? 'Java (OpenJDK)'}</SelectItem>
+                    <SelectItem value="javascript">
+                      {LANGUAGE_LABEL.javascript ?? 'JavaScript (Node.js)'}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            }
-            onMount={handleEditorMount}
-            onChange={handleEditorChange}
-            options={EDITOR_OPTIONS}
-          />
-        </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 border-[#dfe3ea] bg-white px-2.5 text-xs"
+                onClick={handleResetStarter}
+                disabled={submitting || runningCode}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Đặt lại mẫu</span>
+              </Button>
+              {draftSavedAt && (
+                <span className="hidden font-mono text-[11px] text-slate-500 xl:inline">
+                  Đã lưu nháp {draftSavedAt}
+                </span>
+              )}
+            </div>
 
-        {(submitError || (submission && verdictMeta)) && (
-          <div className="space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
-            {submitError && (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 border-[#dfe3ea] bg-white px-2.5 text-xs"
+                disabled={submitting || runningCode}
+                onClick={() => void handleRunCustomCode()}
+              >
+                {runningCode ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{runningCode ? 'Đang chạy...' : 'Chạy thử'}</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 px-3.5 text-xs font-semibold"
+                onClick={() => void handleSubmit()}
+                disabled={submitting || runningCode}
+              >
+                {submitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{submitting ? 'Đang gửi...' : 'Nộp bài'}</span>
+              </Button>
+            </div>
+          </div>
+
+          {parsedContestId !== undefined && (
+            <div className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+              Bài nộp này sẽ được tính điểm vào{' '}
+              <Link
+                to={`/contests/${parsedContestId}`}
+                className="font-semibold underline"
+              >
+                Kỳ thi #{parsedContestId}
+              </Link>
+              .
+            </div>
+          )}
+
+          {submitError && (
+            <div className="border-b border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {submitError}
+            </div>
+          )}
+
+          <div
+            ref={editorContainerRef}
+            className="relative h-[560px] w-full bg-white"
+          >
+            {!editorReady && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-white text-xs text-slate-500">
+                Đang khởi tạo trình soạn thảo...
+              </div>
+            )}
+            <Editor
+              height="100%"
+              path={`file:///${encodeURIComponent(problem.code)}/${editorMeta.fileName}`}
+              language={editorMeta.monacoLanguage}
+              theme="antoj-light"
+              value={codeByLanguage[language]}
+              onChange={handleCodeChange}
+              beforeMount={handleEditorBeforeMount}
+              onMount={() => setEditorReady(true)}
+              options={EDITOR_OPTIONS}
+            />
+          </div>
+
+          {/* Khung Chạy thử với Custom Input (không lưu vào lịch sử nộp bài) */}
+          <div className="space-y-3 border-t border-[#dfe3ea] bg-slate-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Chạy thử với Custom Input
+              </span>
+              {problem.sample_test_cases.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() =>
+                    setCustomInput(problem.sample_test_cases[0]?.input_data ?? '')
+                  }
+                >
+                  Điền Ví dụ #1
+                </Button>
+              )}
+            </div>
+
+            <Textarea
+              rows={3}
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              placeholder="Nhập dữ liệu đầu vào để chạy thử (không lưu lịch sử nộp bài)..."
+              className="bg-white font-mono text-xs"
+            />
+
+            {runError && (
               <Alert variant="destructive">
-                <AlertDescription>{submitError}</AlertDescription>
+                <AlertDescription className="text-xs">{runError}</AlertDescription>
               </Alert>
             )}
 
-            {submission && verdictMeta && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="font-mono text-xs tabular-nums text-slate-500">
-                    Submission #{submission.submission_id}
-                  </span>
-                  <Badge variant={verdictMeta.variant}>
-                    {verdictMeta.label}
+            {runResult && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Badge variant={RUN_STATUS_META[runResult.status].variant}>
+                    {RUN_STATUS_META[runResult.status].label}
                   </Badge>
+                  <div className="flex items-center gap-3 font-mono tabular-nums text-slate-600">
+                    <span>{runResult.execution_time_ms} ms</span>
+                    <span>
+                      {runResult.memory_kb >= 1024
+                        ? `${(runResult.memory_kb / 1024).toFixed(2)} MB`
+                        : `${runResult.memory_kb} KB`}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-4 font-mono text-xs tabular-nums text-slate-600">
-                  <span>
-                    Thời gian:{' '}
-                    <strong className="text-slate-900">
-                      {submission.execution_time_ms !== null
-                        ? `${submission.execution_time_ms} ms`
-                        : '—'}
-                    </strong>
-                  </span>
-                  <span>
-                    Bộ nhớ:{' '}
-                    <strong className="text-slate-900">
-                      {submission.memory_kb !== null
-                        ? `${submission.memory_kb} KB`
-                        : '—'}
-                    </strong>
-                  </span>
+                {runResult.compile_error && (
+                  <div>
+                    <div className="mb-1 font-mono text-[11px] font-semibold text-violet-700">
+                      Lỗi biên dịch
+                    </div>
+                    <pre className="max-h-32 overflow-auto rounded border border-violet-200 bg-violet-50/50 p-2 font-mono text-xs text-violet-950 whitespace-pre-wrap">
+                      {runResult.compile_error}
+                    </pre>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1 font-mono text-[11px] font-semibold text-slate-500">
+                    stdout
+                  </div>
+                  <pre className="max-h-32 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-900 whitespace-pre-wrap">
+                    {runResult.stdout || '(trống)'}
+                  </pre>
                 </div>
+
+                {runResult.stderr && (
+                  <div>
+                    <div className="mb-1 font-mono text-[11px] font-semibold text-rose-700">
+                      stderr
+                    </div>
+                    <pre className="max-h-32 overflow-auto rounded border border-rose-200 bg-rose-50/50 p-2 font-mono text-xs text-rose-900 whitespace-pre-wrap">
+                      {runResult.stderr}
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </section>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#dfe3ea] bg-[#f8fafc] px-3 py-2 text-[11px] text-slate-500">
+            <span>
+              Sau khi nộp bài, hệ thống tự chuyển sang trang theo dõi kết quả chấm realtime từng test case.
+            </span>
+            {authStatus !== 'authenticated' && (
+              <Link to="/login" className="oj-link font-medium">
+                Đăng nhập để nộp bài
+              </Link>
+            )}
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

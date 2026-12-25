@@ -48,6 +48,7 @@ export interface ContestCreatePayload {
   description?: string | null;
   start_time: string;
   end_time: string;
+  is_rated?: boolean;
 }
 
 export interface ContestProblemAttachPayload {

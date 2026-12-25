@@ -14,6 +14,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
 from app.models.contest import Contest, ContestProblem, ContestRegistration
+from app.models.organization import Organization, OrganizationMember
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.user import User
@@ -207,3 +208,103 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     assert len(pb["recent_accepted"]) == 2
 
     assert client.get("/api/users/does_not_exist/profile").status_code == 404
+
+
+def test_contest_is_rated_creation_update_and_org_defaults(rating_env) -> None:
+    client, db, settings = rating_env
+    now = datetime.now(timezone.utc)
+
+    admin = User(
+        username="cr_admin",
+        email="cr_admin@antoj.local",
+        password_hash="h",
+        role="ADMIN",
+    )
+    owner = User(
+        username="cr_owner",
+        email="cr_owner@antoj.local",
+        password_hash="h",
+        role="USER",
+    )
+    db.add_all([admin, owner])
+    db.commit()
+    db.refresh(admin)
+    db.refresh(owner)
+
+    # 1. Global contest created with is_rated=False stays unrated & blocks rating calc
+    start_iso = (now - timedelta(hours=3)).isoformat()
+    end_iso = (now - timedelta(hours=1)).isoformat()
+    create_unrated = client.post(
+        "/api/contests",
+        headers=_headers(admin, settings),
+        json={
+            "title": "Global Unrated Practice",
+            "description": "No rating changes",
+            "start_time": start_iso,
+            "end_time": end_iso,
+            "is_rated": False,
+        },
+    )
+    assert create_unrated.status_code == 201
+    contest_id = create_unrated.json()["id"]
+    assert create_unrated.json()["is_rated"] is False
+
+    calc_unrated = client.post(
+        f"/api/ratings/contests/{contest_id}/calculate",
+        headers=_headers(admin, settings),
+    )
+    assert calc_unrated.status_code == 400
+
+    # 2. Updating contest to is_rated=True flips the flag
+    update_rated = client.put(
+        f"/api/contests/{contest_id}",
+        headers=_headers(admin, settings),
+        json={"is_rated": True},
+    )
+    assert update_rated.status_code == 200
+    assert update_rated.json()["is_rated"] is True
+
+    # 3. Org internal contests default to is_rated=False and honor is_rated=True
+    org = Organization(
+        code="RATEORG",
+        name="Rating Org",
+        is_public=True,
+        created_by=owner.id,
+    )
+    db.add(org)
+    db.flush()
+    db.add(OrganizationMember(org_id=org.id, user_id=owner.id, role="OWNER"))
+    db.commit()
+    db.refresh(org)
+
+    org_default = client.post(
+        f"/api/orgs/{org.id}/contests",
+        headers=_headers(owner, settings),
+        json={
+            "title": "Internal Default Unrated",
+            "start_time": start_iso,
+            "end_time": end_iso,
+        },
+    )
+    assert org_default.status_code == 201
+    assert org_default.json()["is_rated"] is False
+
+    org_rated = client.post(
+        f"/api/orgs/{org.id}/contests",
+        headers=_headers(owner, settings),
+        json={
+            "title": "Internal Rated",
+            "start_time": start_iso,
+            "end_time": end_iso,
+            "is_rated": True,
+        },
+    )
+    assert org_rated.status_code == 201
+    assert org_rated.json()["is_rated"] is True
+
+    # 4. Org detail includes is_rated on contests
+    org_detail = client.get(f"/api/orgs/{org.id}", headers=_headers(owner, settings))
+    assert org_detail.status_code == 200
+    by_title = {c["title"]: c for c in org_detail.json()["contests"]}
+    assert by_title["Internal Default Unrated"]["is_rated"] is False
+    assert by_title["Internal Rated"]["is_rated"] is True

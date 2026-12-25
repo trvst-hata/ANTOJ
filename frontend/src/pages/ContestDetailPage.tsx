@@ -324,12 +324,19 @@ export function ContestDetailPage() {
                   Kỳ thi nội bộ nhóm
                 </Badge>
               )}
-              {contest.is_rated !== false && (
+              {contest.is_rated !== false ? (
                 <Badge
                   variant="outline"
                   className="whitespace-nowrap border-blue-200 bg-blue-50 text-blue-700"
                 >
                   Rated
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="whitespace-nowrap border-slate-200 bg-slate-50 text-slate-500"
+                >
+                  Unrated
                 </Badge>
               )}
               {isEnded ? (

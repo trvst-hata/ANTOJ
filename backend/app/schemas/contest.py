@@ -16,6 +16,7 @@ class ContestCreateRequest(BaseModel):
     description: str | None = None
     start_time: datetime
     end_time: datetime
+    is_rated: bool = True
 
 
 class ContestUpdateRequest(BaseModel):
@@ -25,6 +26,7 @@ class ContestUpdateRequest(BaseModel):
     description: str | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
+    is_rated: bool | None = None
 
 
 class ContestProblemAttachRequest(BaseModel):

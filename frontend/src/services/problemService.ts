@@ -26,6 +26,9 @@ export async function fetchProblems(
   if (params.status_filter && params.status_filter !== 'ALL') {
     searchParams.set('status_filter', params.status_filter);
   }
+  if (params.tags && params.tags.length > 0) {
+    searchParams.set('tags', params.tags.join(','));
+  }
   if (params.sort_by) {
     searchParams.set('sort_by', params.sort_by);
   }

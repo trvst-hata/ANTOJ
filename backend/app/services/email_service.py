@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 def build_reset_password_link(raw_token: str) -> str:
     settings = get_settings()
-    base_url = settings.frontend_url.rstrip("/")
+    base_url = (settings.frontend_url or "http://localhost:5173").rstrip("/")
     return f"{base_url}/reset-password?token={raw_token}"
 
 

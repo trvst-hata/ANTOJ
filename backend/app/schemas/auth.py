@@ -121,8 +121,6 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user: UserResponse
 
-from pydantic import BaseModel, EmailStr, Field
-
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr

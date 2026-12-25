@@ -53,7 +53,7 @@ class Settings:
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str | None = None
-    frontend_url: str = "http://localhost:5173"
+    frontend_url: str | None = None
     password_reset_expire_minutes: int = 15
     email_provider: str = "log"
     email_from: str = "ANTOJ <no-reply@antoj.local>"
@@ -119,7 +119,7 @@ def get_settings() -> Settings:
         google_client_id=(os.getenv("GOOGLE_CLIENT_ID") or "").strip() or None,
         google_client_secret=(os.getenv("GOOGLE_CLIENT_SECRET") or "").strip() or None,
         google_redirect_uri=(os.getenv("GOOGLE_REDIRECT_URI") or "").strip() or None,
-        frontend_url=(os.getenv("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/"),
+        frontend_url=(os.getenv("FRONTEND_URL") or "").strip().rstrip("/") or None,
         password_reset_expire_minutes=int(os.getenv("PASSWORD_RESET_EXPIRE_MINUTES", "15")),
         email_provider=(os.getenv("EMAIL_PROVIDER") or "log").strip().lower(),
         email_from=(os.getenv("EMAIL_FROM") or "ANTOJ <no-reply@antoj.local>").strip(),

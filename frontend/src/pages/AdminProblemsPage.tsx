@@ -1,3 +1,4 @@
+import MarkdownRenderer from "@/components/MarkdownRenderer";
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Eye,
@@ -1026,3 +1027,18 @@ export function AdminProblemsPage() {
     </main>
   );
 }
+<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+  <textarea
+    value={description}
+    onChange={(e) => setDescription(e.target.value)}
+    rows={10}
+    placeholder="Nhập nội dung đề bài (hỗ trợ Markdown & LaTeX $...$ / $$...$$)"
+    className="w-full rounded-md border border-zinc-300 bg-transparent p-3 font-mono text-sm dark:border-zinc-600"
+  />
+  <div className="max-h-[320px] overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-900">
+    <p className="mb-2 text-xs font-semibold uppercase text-zinc-500">
+      Xem trước đề bài
+    </p>
+    <MarkdownRenderer content={description} />
+  </div>
+</div>

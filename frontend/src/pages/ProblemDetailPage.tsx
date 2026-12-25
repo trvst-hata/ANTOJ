@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { TagBadge } from '@/components/TagBadge';
+import ProblemSubmissionsTabs from '@/components/ProblemSubmissionsTabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -948,6 +949,7 @@ export function ProblemDetailPage() {
               </Link>
             )}
           </div>
+          <ProblemSubmissionsTabs problemId={problem.id} problemRef={problem.code} />
         </section>
       </div>
     </main>

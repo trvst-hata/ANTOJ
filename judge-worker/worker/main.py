@@ -143,6 +143,7 @@ def process_job(
             execution_time_ms=outcome.execution_time_ms,
             memory_kb=outcome.memory_kb,
             case_results=outcome.case_results,
+            compile_error=outcome.detail,
         )
 
     _publish_submission_event(

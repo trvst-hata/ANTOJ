@@ -224,6 +224,18 @@ class JudgeWorkerUnitTests(unittest.TestCase):
             ).all()
             self.assertEqual(len(results_ac), 3)
             self.assertTrue(all(r.status == "AC" for r in results_ac))
+            self.assertTrue(all(r.memory_kb is not None for r in results_ac))
+
+            s_ce = session.get(Submission, sub_ce)
+            assert s_ce is not None
+            self.assertEqual(s_ce.verdict, "CE")
+            self.assertIsNotNone(s_ce.compile_error)
+            self.assertIn("undeclared_var", s_ce.compile_error or "")
+
+            s_re = session.get(Submission, sub_re)
+            assert s_re is not None
+            self.assertEqual(s_re.verdict, "RE")
+            self.assertIsNotNone(s_re.compile_error)
 
 
 if __name__ == "__main__":

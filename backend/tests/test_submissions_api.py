@@ -440,6 +440,105 @@ class SubmissionsApiTests(unittest.TestCase):
         self.assertEqual(unauth_list, 401)
         self.assertEqual(unauth_detail, 401)
 
+    def test_submission_detail_returns_compile_error_and_per_case_memory_kb(self) -> None:
+        with self.SessionTesting() as db:
+            u1 = User(
+                username="ce_user",
+                email="ce_user@antoj.local",
+                password_hash="h",
+                role="STUDENT",
+            )
+            problem = Problem(
+                code="CE_PROB",
+                title="CE Problem",
+                description="Desc",
+                difficulty="EASY",
+                time_limit_ms=1000,
+                memory_limit_mb=128,
+                is_public=True,
+            )
+            db.add_all([u1, problem])
+            db.flush()
+            tc_sample = TestCase(
+                problem_id=problem.id,
+                input_data="1 2",
+                expected_output="3",
+                is_sample=True,
+                order_index=1,
+            )
+            tc_hidden = TestCase(
+                problem_id=problem.id,
+                input_data="secret",
+                expected_output="hidden",
+                is_sample=False,
+                order_index=2,
+            )
+            db.add_all([tc_sample, tc_hidden])
+            db.flush()
+
+            sub_ce = Submission(
+                user_id=u1.id,
+                problem_id=problem.id,
+                language="cpp",
+                source_code="int main(){ return oops; }",
+                status="Completed",
+                verdict="CE",
+                execution_time_ms=0,
+                memory_kb=0,
+                compile_error="error: 'oops' was not declared in this scope",
+            )
+            sub_ac = Submission(
+                user_id=u1.id,
+                problem_id=problem.id,
+                language="cpp",
+                source_code="int main(){ return 0; }",
+                status="Completed",
+                verdict="AC",
+                execution_time_ms=12,
+                memory_kb=2048,
+            )
+            db.add_all([sub_ce, sub_ac])
+            db.flush()
+
+            db.add_all(
+                [
+                    SubmissionResult(
+                        submission_id=sub_ac.id,
+                        test_case_id=tc_sample.id,
+                        status="AC",
+                        execution_time_ms=8,
+                        memory_kb=1024,
+                        actual_output="3",
+                    ),
+                    SubmissionResult(
+                        submission_id=sub_ac.id,
+                        test_case_id=tc_hidden.id,
+                        status="AC",
+                        execution_time_ms=12,
+                        memory_kb=2048,
+                        actual_output="hidden",
+                    ),
+                ]
+            )
+            db.commit()
+            token = create_access_token(user=u1, settings=self.settings)
+            ce_id, ac_id = sub_ce.id, sub_ac.id
+
+        headers = {"Authorization": f"Bearer {token}"}
+        ce_status, ce_body = self.request("GET", f"/api/submissions/{ce_id}", headers=headers)
+        self.assertEqual(ce_status, 200)
+        self.assertEqual(ce_body["verdict"], "CE")
+        self.assertIn("oops", ce_body["compile_error"])
+
+        ac_status, ac_body = self.request("GET", f"/api/submissions/{ac_id}", headers=headers)
+        self.assertEqual(ac_status, 200)
+        self.assertEqual(len(ac_body["test_results"]), 2)
+        tc1, tc2 = ac_body["test_results"]
+        self.assertEqual(tc1["memory_kb"], 1024)
+        self.assertEqual(tc2["memory_kb"], 2048)
+        self.assertIsNone(tc2["input_data"])
+        self.assertIsNone(tc2["expected_output"])
+        self.assertIsNone(tc2["actual_output"])
     def test_stream_submission_not_found(self) -> None:
         status_code, _ = self.request("GET", "/api/submissions/9999/stream")
         self.assertEqual(status_code, 404)

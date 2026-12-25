@@ -105,6 +105,7 @@ class SubmissionDetailResponse(BaseModel):
     verdict: SubmissionVerdict | None = None
     execution_time_ms: int | None = None
     memory_kb: int | None = None
+    compile_error: str | None = None
     passed_test_cases: int = 0
     total_test_cases: int = 0
     test_results: list[SubmissionTestResultResponse] = Field(default_factory=list)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, CircleDot, Minus, RotateCw, Search } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { TagBadge } from '@/components/TagBadge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
 import { fetchProblems } from '@/services/problemService';
+import { fetchTags } from '@/services/tagService';
 import type {
   ProblemDifficulty,
   ProblemSortBy,
@@ -31,6 +33,7 @@ import type {
   SortOrder,
   UserProblemStatus,
 } from '@/types/problem';
+import type { Tag } from '@/types/tag';
 
 const PAGE_SIZE = 20;
 
@@ -107,6 +110,8 @@ export function ProblemsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [difficulty, setDifficulty] = useState<ProblemDifficulty | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<ProblemStatusFilter>('ALL');
+  const [allTags, setAllTags] = useState<Tag[]>([]);
+  const [selectedTagSlugs, setSelectedTagSlugs] = useState<string[]>([]);
   const [sortKey, setSortKey] = useState(DEFAULT_SORT.value);
   const [page, setPage] = useState(1);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -116,6 +121,20 @@ export function ProblemsPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTags(controller.signal)
+      .then((tags) => {
+        if (!controller.signal.aborted) {
+          setAllTags(tags);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua lỗi tải tag phụ để không chặn danh sách bài tập chính
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -134,6 +153,13 @@ export function ProblemsPage() {
   const currentSort =
     SORT_OPTIONS.find((opt) => opt.value === sortKey) ?? DEFAULT_SORT;
 
+  const toggleTag = useCallback((slug: string) => {
+    setSelectedTagSlugs((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug],
+    );
+    setPage(1);
+  }, []);
+
   const loadProblems = useCallback(
     async (signal: AbortSignal) => {
       setLoading(true);
@@ -144,6 +170,7 @@ export function ProblemsPage() {
             search: debouncedSearch,
             difficulty,
             status_filter: isAuthenticated ? statusFilter : undefined,
+            tags: selectedTagSlugs.length > 0 ? selectedTagSlugs : undefined,
             sort_by: currentSort.sortBy,
             sort_order: currentSort.sortOrder,
             page,
@@ -174,6 +201,7 @@ export function ProblemsPage() {
       difficulty,
       isAuthenticated,
       statusFilter,
+      selectedTagSlugs,
       currentSort.sortBy,
       currentSort.sortOrder,
       page,
@@ -191,6 +219,7 @@ export function ProblemsPage() {
     setDebouncedSearch('');
     setDifficulty('ALL');
     setStatusFilter('ALL');
+    setSelectedTagSlugs([]);
     setSortKey(DEFAULT_SORT.value);
     setPage(1);
   }
@@ -198,6 +227,7 @@ export function ProblemsPage() {
   const hasFilters =
     Boolean(debouncedSearch.trim()) ||
     difficulty !== 'ALL' ||
+    selectedTagSlugs.length > 0 ||
     (isAuthenticated && statusFilter !== 'ALL') ||
     sortKey !== DEFAULT_SORT.value;
 
@@ -323,13 +353,30 @@ export function ProblemsPage() {
                             {problem.code}
                           </TableCell>
                           <TableCell className="px-3 py-2.5 text-sm font-medium">
-                            <Link
-                              to={`/problems/${problem.code}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="oj-link"
-                            >
-                              {problem.title}
-                            </Link>
+                            <div>
+                              <Link
+                                to={`/problems/${problem.code}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="oj-link"
+                              >
+                                {problem.title}
+                              </Link>
+                              {problem.tags && problem.tags.length > 0 && (
+                                <div
+                                  className="mt-1 flex flex-wrap gap-1"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {problem.tags.map((tag) => (
+                                    <TagBadge
+                                      key={tag.id}
+                                      tag={tag}
+                                      active={selectedTagSlugs.includes(tag.slug)}
+                                      onClick={() => toggleTag(tag.slug)}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell className="px-3 py-2.5">
                             <DifficultyBadge difficulty={problem.difficulty} />
@@ -438,6 +485,38 @@ export function ProblemsPage() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {allTags.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-600">
+                      Chủ đề / Tag
+                    </label>
+                    {selectedTagSlugs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTagSlugs([]);
+                          setPage(1);
+                        }}
+                        className="text-[11px] font-medium text-blue-600 hover:underline"
+                      >
+                        Xóa ({selectedTagSlugs.length})
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {allTags.map((tag) => (
+                      <TagBadge
+                        key={tag.id}
+                        tag={tag}
+                        active={selectedTagSlugs.includes(tag.slug)}
+                        onClick={() => toggleTag(tag.slug)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {isAuthenticated && (
                 <div className="space-y-1">

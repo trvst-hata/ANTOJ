@@ -28,6 +28,7 @@ interface AuthContextValue {
   claims: JwtClaims | null;
   notice: AuthNotice | null;
   login: (payload: LoginRequest) => Promise<void>;
+  loginWithToken: (token: string) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<RegisterResult>;
   logout: (customNotice?: AuthNotice) => void;
   clearNotice: () => void;
@@ -191,6 +192,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNotice(null);
   }, []);
 
+  const loginWithToken = useCallback(async (nextToken: string) => {
+    const session = await authService.loginWithToken(nextToken);
+    setUser(session.user);
+    setToken(session.token);
+    setTokenType(session.tokenType);
+    setClaims(session.claims);
+    setStatus('authenticated');
+    setNotice(null);
+  }, []);
+
   const register = useCallback(async (payload: RegisterRequest): Promise<RegisterResult> => {
     const result = await authService.register(payload);
     if (result.kind === 'authenticated') {
@@ -232,12 +243,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       claims,
       notice,
       login,
+      loginWithToken,
       register,
       logout,
       clearNotice,
       setNotice,
     }),
-    [status, user, token, tokenType, claims, notice, login, register, logout, clearNotice],
+    [status, user, token, tokenType, claims, notice, login, loginWithToken, register, logout, clearNotice],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

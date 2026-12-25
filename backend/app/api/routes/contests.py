@@ -1,6 +1,6 @@
-"""Contest CRUD, problem assignment, registration, and leaderboard endpoints."""
+"""Contest management, registration, and ICPC leaderboard endpoints (ANTOJ-70)."""
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin_or_setter
@@ -10,21 +10,23 @@ from app.models.user import User
 from app.schemas.contest import (
     ContestCreateRequest,
     ContestDetailResponse,
-    ContestLeaderboardResponse,
-    ContestProblemAssignRequest,
-    ContestProblemResponse,
+    ContestFilterStatus,
+    ContestListResponse,
+    ContestProblemAttachRequest,
+    ContestProblemItem,
     ContestRegistrationResponse,
+    ContestStandingsResponse,
     ContestSummaryResponse,
     ContestUpdateRequest,
 )
 from app.services.contest_service import (
-    assign_problem_to_contest,
-    compute_contest_leaderboard,
+    attach_problem_to_contest,
     create_contest,
     delete_contest,
     get_contest_detail,
+    get_contest_standings,
     list_contests,
-    register_for_contest,
+    register_contest,
     remove_problem_from_contest,
     update_contest,
 )
@@ -34,15 +36,30 @@ router = APIRouter(prefix="/api/contests", tags=["contests"])
 
 @router.get(
     "",
-    response_model=list[ContestSummaryResponse],
+    response_model=ContestListResponse,
     status_code=status.HTTP_200_OK,
-    summary="List contests",
+    summary="List contests filtered by status",
 )
 def read_contests(
+    status_filter: ContestFilterStatus = Query(default="ALL", alias="status"),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_bearer_user),
-) -> list[ContestSummaryResponse]:
-    return list_contests(db, current_user=current_user)
+) -> ContestListResponse:
+    return list_contests(db, status_filter=status_filter, current_user=current_user)
+
+
+@router.post(
+    "",
+    response_model=ContestSummaryResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new contest (Admin/Setter)",
+)
+def create_contest_endpoint(
+    payload: ContestCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_setter),
+) -> ContestSummaryResponse:
+    return create_contest(db, payload=payload, current_user=current_user)
 
 
 @router.get(
@@ -52,39 +69,25 @@ def read_contests(
     summary="Get contest detail and assigned problems",
 )
 def read_contest_detail(
-    contest_id: int = Path(..., ge=1),
+    contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_bearer_user),
 ) -> ContestDetailResponse:
     return get_contest_detail(db, contest_id=contest_id, current_user=current_user)
 
 
-@router.post(
-    "",
-    response_model=ContestDetailResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create a contest (Admin/Setter)",
-)
-def create_contest_endpoint(
-    payload: ContestCreateRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin_or_setter),
-) -> ContestDetailResponse:
-    return create_contest(db, payload=payload, creator_id=current_user.id)
-
-
 @router.put(
     "/{contest_id}",
-    response_model=ContestDetailResponse,
+    response_model=ContestSummaryResponse,
     status_code=status.HTTP_200_OK,
     summary="Update a contest (Admin/Setter)",
 )
 def update_contest_endpoint(
     payload: ContestUpdateRequest,
-    contest_id: int = Path(..., ge=1),
+    contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin_or_setter),
-) -> ContestDetailResponse:
+) -> ContestSummaryResponse:
     return update_contest(db, contest_id=contest_id, payload=payload)
 
 
@@ -94,27 +97,26 @@ def update_contest_endpoint(
     summary="Delete a contest (Admin/Setter)",
 )
 def delete_contest_endpoint(
-    contest_id: int = Path(..., ge=1),
+    contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin_or_setter),
 ) -> dict[str, str]:
-    delete_contest(db, contest_id=contest_id)
-    return {"message": f"Đã xóa kỳ thi id={contest_id}."}
+    return delete_contest(db, contest_id=contest_id)
 
 
 @router.post(
     "/{contest_id}/problems",
-    response_model=ContestProblemResponse,
+    response_model=ContestProblemItem,
     status_code=status.HTTP_201_CREATED,
-    summary="Assign or update a problem in a contest (Admin/Setter)",
+    summary="Attach a problem to a contest (Admin/Setter)",
 )
-def assign_contest_problem_endpoint(
-    payload: ContestProblemAssignRequest,
-    contest_id: int = Path(..., ge=1),
+def attach_problem_endpoint(
+    payload: ContestProblemAttachRequest,
+    contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin_or_setter),
-) -> ContestProblemResponse:
-    return assign_problem_to_contest(db, contest_id=contest_id, payload=payload)
+) -> ContestProblemItem:
+    return attach_problem_to_contest(db, contest_id=contest_id, payload=payload)
 
 
 @router.delete(
@@ -122,38 +124,37 @@ def assign_contest_problem_endpoint(
     status_code=status.HTTP_200_OK,
     summary="Remove a problem from a contest (Admin/Setter)",
 )
-def remove_contest_problem_endpoint(
-    contest_id: int = Path(..., ge=1),
-    problem_id: int = Path(..., ge=1),
+def remove_problem_endpoint(
+    contest_id: int = Path(..., gt=0),
+    problem_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin_or_setter),
 ) -> dict[str, str]:
-    remove_problem_from_contest(db, contest_id=contest_id, problem_id=problem_id)
-    return {"message": f"Đã gỡ bài tập id={problem_id} khỏi kỳ thi id={contest_id}."}
+    return remove_problem_from_contest(db, contest_id=contest_id, problem_id=problem_id)
 
 
 @router.post(
     "/{contest_id}/register",
     response_model=ContestRegistrationResponse,
-    status_code=status.HTTP_200_OK,
+    status_code=status.HTTP_201_CREATED,
     summary="Register current user for a contest",
 )
 def register_contest_endpoint(
-    contest_id: int = Path(..., ge=1),
+    contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_bearer_user),
 ) -> ContestRegistrationResponse:
-    return register_for_contest(db, contest_id=contest_id, user=current_user)
+    return register_contest(db, contest_id=contest_id, current_user=current_user)
 
 
 @router.get(
-    "/{contest_id}/leaderboard",
-    response_model=ContestLeaderboardResponse,
+    "/{contest_id}/standings",
+    response_model=ContestStandingsResponse,
     status_code=status.HTTP_200_OK,
-    summary="Compute contest leaderboard (ICPC / IOI)",
+    summary="Get contest ICPC leaderboard standings",
 )
-def read_contest_leaderboard(
-    contest_id: int = Path(..., ge=1),
+def read_contest_standings(
+    contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
-) -> ContestLeaderboardResponse:
-    return compute_contest_leaderboard(db, contest_id=contest_id)
+) -> ContestStandingsResponse:
+    return get_contest_standings(db, contest_id=contest_id)

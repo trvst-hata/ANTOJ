@@ -1,113 +1,61 @@
-"""ORM models for contests, contest problems, and contest registrations."""
+"""ORM models for Contests, ContestProblems, and ContestRegistrations (ANTOJ-70)."""
 
 from datetime import datetime
-from typing import Literal
 
-from sqlalchemy import (
-    Boolean,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    UniqueConstraint,
-    func,
-)
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import DateTime, ForeignKey, Integer, Unicode, UnicodeText, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
-ScoringMode = Literal["ICPC", "IOI"]
-
 
 class Contest(Base):
-    """Programming contest metadata and schedule."""
+    """Programming contest with start/end window."""
 
-    __tablename__ = "contests"
+    __tablename__ = "Contests"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    title: Mapped[str] = mapped_column(String(200), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    scoring_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="ICPC")
-    is_public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_by: Mapped[int | None] = mapped_column(
-        Integer,
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(Unicode(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
+    start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    end_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("Users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-    problems: Mapped[list["ContestProblem"]] = relationship(
-        back_populates="contest",
-        cascade="all, delete-orphan",
-        order_by="ContestProblem.order_index",
-    )
-    registrations: Mapped[list["ContestRegistration"]] = relationship(
-        back_populates="contest",
-        cascade="all, delete-orphan",
+        DateTime, nullable=False, server_default=func.current_timestamp()
     )
 
 
 class ContestProblem(Base):
-    """Mapping table between a contest and assigned problems (A, B, C...)."""
+    """Problem assigned to a contest with display label and score points."""
 
-    __tablename__ = "contest_problems"
+    __tablename__ = "ContestProblems"
     __table_args__ = (
-        UniqueConstraint("contest_id", "problem_id", name="uq_contest_problem"),
-        UniqueConstraint("contest_id", "label", name="uq_contest_label"),
+        UniqueConstraint("contest_id", "problem_id", name="UQ_ContestProblems_contest_problem"),
+        UniqueConstraint("contest_id", "label", name="UQ_ContestProblems_contest_label"),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contest_id: Mapped[int] = mapped_column(
-        Integer,
-        ForeignKey("contests.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+        Integer, ForeignKey("Contests.id", ondelete="CASCADE"), nullable=False
     )
-    problem_id: Mapped[int] = mapped_column(
-        Integer,
-        ForeignKey("problems.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    label: Mapped[str] = mapped_column(String(10), nullable=False)
+    problem_id: Mapped[int] = mapped_column(Integer, ForeignKey("Problems.id"), nullable=False)
+    label: Mapped[str] = mapped_column(Unicode(10), nullable=False)
     points: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
-    order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-
-    contest: Mapped["Contest"] = relationship(back_populates="problems")
+    order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
 class ContestRegistration(Base):
-    """Registered contestants for a contest."""
+    """User registration record for a contest."""
 
-    __tablename__ = "contest_registrations"
+    __tablename__ = "ContestRegistrations"
     __table_args__ = (
-        UniqueConstraint("contest_id", "user_id", name="uq_contest_registration"),
+        UniqueConstraint("contest_id", "user_id", name="UQ_ContestRegistrations_contest_user"),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contest_id: Mapped[int] = mapped_column(
-        Integer,
-        ForeignKey("contests.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+        Integer, ForeignKey("Contests.id", ondelete="CASCADE"), nullable=False
     )
-    user_id: Mapped[int] = mapped_column(
-        Integer,
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("Users.id"), nullable=False)
     registered_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime, nullable=False, server_default=func.current_timestamp()
     )
-
-    contest: Mapped["Contest"] = relationship(back_populates="registrations")

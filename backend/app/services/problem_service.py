@@ -3,28 +3,93 @@
 import math
 
 from fastapi import HTTPException, status
-from sqlalchemy import case, func, literal, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import is_admin_role
 from app.models.problem import Problem
 from app.models.submission import Submission
+from app.models.tag import Tag
 from app.models.test_case import TestCase
 from app.models.user import User
 from app.schemas.problem import (
     ProblemDetailResponse,
     ProblemListResponse,
+    ProblemManageListResponse,
+    ProblemManageSummaryResponse,
     ProblemSummaryResponse,
     SampleTestCaseResponse,
+    UserProblemStatus,
 )
+from app.schemas.tag import TagResponse
 
-AC_VERDICTS = ("AC", "ACCEPTED")
-DIFFICULTY_RANK = case(
-    (func.upper(Problem.difficulty) == "EASY", 1),
-    (func.upper(Problem.difficulty) == "MEDIUM", 2),
-    (func.upper(Problem.difficulty) == "HARD", 3),
-    else_=99,
-)
+DIFFICULTY_RANK = {"EASY": 1, "MEDIUM": 2, "HARD": 3}
+
+
+def _compute_problem_stats(
+    db: Session,
+    problem_ids: list[int],
+    current_user: User | None = None,
+) -> tuple[dict[int, tuple[int, int, float]], dict[int, UserProblemStatus]]:
+    """Compute (accepted_user_count, submission_count, acceptance_rate) and per-user status."""
+    stats_map: dict[int, tuple[int, int, float]] = {}
+    user_status_map: dict[int, UserProblemStatus] = {}
+    if not problem_ids:
+        return stats_map, user_status_map
+
+    rows = db.execute(
+        select(
+            Submission.problem_id,
+            func.count(Submission.id),
+            func.coalesce(
+                func.sum(case((Submission.verdict == "AC", 1), else_=0)), 0
+            ),
+            func.count(
+                func.distinct(case((Submission.verdict == "AC", Submission.user_id), else_=None))
+            ),
+        )
+        .where(Submission.problem_id.in_(problem_ids))
+        .group_by(Submission.problem_id)
+    ).all()
+
+    for pid, total_subs, ac_subs, ac_users in rows:
+        sub_count = int(total_subs or 0)
+        ac_count = int(ac_subs or 0)
+        rate = round((ac_count * 100.0) / sub_count, 1) if sub_count > 0 else 0.0
+        stats_map[int(pid)] = (int(ac_users or 0), sub_count, rate)
+
+    if current_user is not None:
+        user_rows = db.execute(
+            select(
+                Submission.problem_id,
+                func.coalesce(
+                    func.sum(case((Submission.verdict == "AC", 1), else_=0)), 0
+                ),
+            )
+            .where(
+                Submission.user_id == current_user.id,
+                Submission.problem_id.in_(problem_ids),
+            )
+            .group_by(Submission.problem_id)
+        ).all()
+        user_ac_map = {int(pid): int(ac_cnt or 0) for pid, ac_cnt in user_rows}
+        for pid in problem_ids:
+            if pid in user_ac_map:
+                user_status_map[pid] = "AC" if user_ac_map[pid] > 0 else "ATTEMPTED"
+            else:
+                user_status_map[pid] = "UNTRIED"
+
+    return stats_map, user_status_map
+
+
+def can_manage_problems(user: User | None) -> bool:
+    """Return True if the user has SETTER, ADMIN, or SUPER_ADMIN privileges."""
+    if user is None:
+        return False
+    raw_role = getattr(user, "role", None)
+    role_val = getattr(raw_role, "value", raw_role)
+    role_str = str(role_val).strip().lower() if role_val is not None else ""
+    return role_str in {"admin", "super_admin", "setter"} or is_admin_role(user.role)
 
 
 def list_public_problems(
@@ -32,80 +97,22 @@ def list_public_problems(
     *,
     search: str | None = None,
     difficulty: str | None = None,
-    my_status: str | None = None,
-    sort_by: str = "code",
-    sort_dir: str = "asc",
+    status_filter: str | None = None,
+    tags: list[str] | None = None,
+    sort_by: str = "id",
+    sort_order: str = "asc",
     page: int = 1,
     page_size: int = 20,
     current_user: User | None = None,
 ) -> ProblemListResponse:
-    """Return paginated public problems with GROUP BY stats, personal status, filter, and sort."""
-    verdict_upper = func.upper(func.coalesce(Submission.verdict, ""))
-    is_ac_case = verdict_upper.in_(AC_VERDICTS)
-
-    # 1) Thống kê toàn hệ thống (1 query GROUP BY theo problem_id)
-    stats_subq = (
-        select(
-            Submission.problem_id.label("problem_id"),
-            func.count(Submission.id).label("submission_count"),
-            func.sum(case((is_ac_case, 1), else_=0)).label("ac_submissions"),
-            func.count(func.distinct(case((is_ac_case, Submission.user_id)))).label(
-                "solved_count"
-            ),
-        )
-        .group_by(Submission.problem_id)
-        .subquery()
-    )
-
-    submission_count_expr = func.coalesce(stats_subq.c.submission_count, 0)
-    solved_count_expr = func.coalesce(stats_subq.c.solved_count, 0)
-    ac_submissions_expr = func.coalesce(stats_subq.c.ac_submissions, 0)
-    ac_rate_expr = case(
-        (
-            submission_count_expr > 0,
-            (ac_submissions_expr * 100.0) / submission_count_expr,
-        ),
-        else_=0.0,
-    )
-
-    # 2) Trạng thái cá nhân (chỉ khi đã đăng nhập)
-    if current_user is not None:
-        user_subq = (
-            select(
-                Submission.problem_id.label("problem_id"),
-                case(
-                    (func.max(case((is_ac_case, 1), else_=0)) == 1, literal("AC")),
-                    else_=literal("ATTEMPTED"),
-                ).label("my_status"),
-            )
-            .where(Submission.user_id == current_user.id)
-            .group_by(Submission.problem_id)
-            .subquery()
-        )
-        my_status_expr = func.coalesce(user_subq.c.my_status, literal("NONE"))
-    else:
-        user_subq = None
-        my_status_expr = literal("NONE")
-
-    base_query = select(
-        Problem,
-        submission_count_expr.label("submission_count"),
-        solved_count_expr.label("solved_count"),
-        ac_rate_expr.label("ac_rate"),
-        my_status_expr.label("my_status"),
-    ).outerjoin(stats_subq, stats_subq.c.problem_id == Problem.id)
-    if user_subq is not None:
-        base_query = base_query.outerjoin(
-            user_subq, user_subq.c.problem_id == Problem.id
-        )
-
-    conditions = [Problem.is_public == True]  # noqa: E712
+    """Return paginated public problems with stats, personal AC status, tags, and sorting."""
+    filters = [Problem.is_public == True]
 
     if search:
         cleaned = search.strip().lower()
         if cleaned:
             pattern = f"%{cleaned}%"
-            conditions.append(
+            filters.append(
                 or_(
                     func.lower(Problem.code).like(pattern),
                     func.lower(Problem.title).like(pattern),
@@ -115,48 +122,90 @@ def list_public_problems(
     if difficulty:
         normalized_diff = difficulty.strip().upper()
         if normalized_diff:
-            conditions.append(func.upper(Problem.difficulty) == normalized_diff)
+            filters.append(func.upper(Problem.difficulty) == normalized_diff)
 
-    # Khách chưa đăng nhập: bỏ qua lọc theo trạng thái cá nhân
-    if current_user is not None and my_status:
-        normalized_status = my_status.strip().upper()
-        if normalized_status in {"AC", "ATTEMPTED", "NONE"}:
-            conditions.append(my_status_expr == normalized_status)
+    stmt = select(Problem).options(selectinload(Problem.tags)).where(*filters)
 
-    filtered_query = base_query.where(*conditions)
+    if tags:
+        normalized_slugs = [slug.strip().lower() for slug in tags if slug.strip()]
+        if normalized_slugs:
+            stmt = (
+                stmt.join(Problem.tags)
+                .where(func.lower(Tag.slug).in_(normalized_slugs))
+                .distinct()
+            )
 
-    count_subq = filtered_query.subquery()
-    total = int(db.scalar(select(func.count()).select_from(count_subq)) or 0)
-    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
-
-    sort_map = {
-        "code": func.lower(Problem.code),
-        "difficulty": DIFFICULTY_RANK,
-        "solved_count": solved_count_expr,
-        "ac_rate": ac_rate_expr,
-    }
-    sort_col = sort_map.get(sort_by, func.lower(Problem.code))
-    order_expr = sort_col.desc() if sort_dir.lower() == "desc" else sort_col.asc()
-
-    rows = db.execute(
-        filtered_query.order_by(order_expr, Problem.id.asc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    ).all()
+    rows = db.scalars(stmt.order_by(Problem.id.asc())).all()
+    problem_ids = [row.id for row in rows]
+    stats_map, user_status_map = _compute_problem_stats(db, problem_ids, current_user)
 
     items: list[ProblemSummaryResponse] = []
-    for problem, sub_cnt, solved_cnt, rate, status_val in rows:
-        item = ProblemSummaryResponse.model_validate(problem)
-        item.submission_count = int(sub_cnt or 0)
-        item.solved_count = int(solved_cnt or 0)
-        item.ac_rate = round(float(rate or 0.0), 1)
-        item.my_status = (
-            status_val if status_val in ("AC", "ATTEMPTED", "NONE") else "NONE"
-        )  # type: ignore[assignment]
-        items.append(item)
+    for row in rows:
+        accepted_count, submission_count, acceptance_rate = stats_map.get(
+            row.id, (0, 0, 0.0)
+        )
+        u_status = user_status_map.get(row.id) if current_user is not None else None
+        items.append(
+            ProblemSummaryResponse(
+                id=row.id,
+                code=row.code,
+                title=row.title,
+                difficulty=row.difficulty,
+                time_limit_ms=row.time_limit_ms,
+                memory_limit_mb=row.memory_limit_mb,
+                is_public=row.is_public,
+                contest_id=row.contest_id,
+                created_at=row.created_at,
+                accepted_count=accepted_count,
+                submission_count=submission_count,
+                acceptance_rate=acceptance_rate,
+                user_status=u_status,
+                tags=[TagResponse.model_validate(t) for t in row.tags],
+            )
+        )
+
+    # Apply personal status filter only when authenticated
+    normalized_status = (status_filter or "ALL").strip().upper()
+    if current_user is not None and normalized_status != "ALL":
+        if normalized_status == "SOLVED":
+            items = [item for item in items if item.user_status == "AC"]
+        elif normalized_status == "ATTEMPTED":
+            items = [item for item in items if item.user_status == "ATTEMPTED"]
+        elif normalized_status == "UNSOLVED":
+            items = [item for item in items if item.user_status != "AC"]
+
+    # Sort deterministically with tie-breaker id ASC
+    key_name = (sort_by or "id").strip().lower()
+    reverse = (sort_order or "asc").strip().lower() == "desc"
+
+    if key_name == "code":
+        items.sort(key=lambda x: x.id)
+        items.sort(key=lambda x: x.code.lower(), reverse=reverse)
+    elif key_name == "title":
+        items.sort(key=lambda x: x.id)
+        items.sort(key=lambda x: x.title.lower(), reverse=reverse)
+    elif key_name == "difficulty":
+        items.sort(key=lambda x: x.id)
+        items.sort(
+            key=lambda x: DIFFICULTY_RANK.get(x.difficulty.upper(), 99),
+            reverse=reverse,
+        )
+    elif key_name == "ac_rate":
+        items.sort(key=lambda x: x.id)
+        items.sort(key=lambda x: x.acceptance_rate, reverse=reverse)
+    elif key_name == "accepted_count":
+        items.sort(key=lambda x: x.id)
+        items.sort(key=lambda x: x.accepted_count, reverse=reverse)
+    else:
+        items.sort(key=lambda x: x.id, reverse=reverse)
+
+    total = len(items)
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    start = (page - 1) * page_size
+    page_items = items[start : start + page_size]
 
     return ProblemListResponse(
-        items=items,
+        items=page_items,
         total=total,
         page=page,
         page_size=page_size,
@@ -178,11 +227,12 @@ def get_problem_detail(
             detail="Problem not found.",
         )
 
+    base_stmt = select(Problem).options(selectinload(Problem.tags))
     if cleaned_ref.isdigit():
-        problem = db.scalar(select(Problem).where(Problem.id == int(cleaned_ref)))
+        problem = db.scalar(base_stmt.where(Problem.id == int(cleaned_ref)))
     else:
         problem = db.scalar(
-            select(Problem).where(func.lower(Problem.code) == cleaned_ref.lower())
+            base_stmt.where(func.lower(Problem.code) == cleaned_ref.lower())
         )
 
     if problem is None:
@@ -191,8 +241,8 @@ def get_problem_detail(
             detail="Problem not found.",
         )
 
-    is_admin = current_user is not None and is_admin_role(current_user.role)
-    if not problem.is_public and not is_admin:
+    is_manager = can_manage_problems(current_user)
+    if not problem.is_public and not is_manager:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Problem not found.",
@@ -200,11 +250,31 @@ def get_problem_detail(
 
     samples = db.scalars(
         select(TestCase)
-        .where(TestCase.problem_id == problem.id, TestCase.is_sample == True)  # noqa: E712
+        .where(TestCase.problem_id == problem.id, TestCase.is_sample == True)
         .order_by(TestCase.order_index.asc(), TestCase.id.asc())
     ).all()
 
-    summary = ProblemSummaryResponse.model_validate(problem)
+    stats_map, user_status_map = _compute_problem_stats(db, [problem.id], current_user)
+    accepted_count, submission_count, acceptance_rate = stats_map.get(
+        problem.id, (0, 0, 0.0)
+    )
+    u_status = user_status_map.get(problem.id) if current_user is not None else None
+    summary = ProblemSummaryResponse(
+        id=problem.id,
+        code=problem.code,
+        title=problem.title,
+        difficulty=problem.difficulty,
+        time_limit_ms=problem.time_limit_ms,
+        memory_limit_mb=problem.memory_limit_mb,
+        is_public=problem.is_public,
+        contest_id=problem.contest_id,
+        created_at=problem.created_at,
+        accepted_count=accepted_count,
+        submission_count=submission_count,
+        acceptance_rate=acceptance_rate,
+        user_status=u_status,
+        tags=[TagResponse.model_validate(t) for t in problem.tags],
+    )
     return ProblemDetailResponse(
         **summary.model_dump(),
         description=problem.description,
@@ -214,4 +284,91 @@ def get_problem_detail(
         sample_test_cases=[
             SampleTestCaseResponse.model_validate(tc) for tc in samples
         ],
+    )
+
+
+def list_manageable_problems(
+    db: Session,
+    *,
+    search: str | None = None,
+    difficulty: str | None = None,
+    visibility: str = "ALL",
+    page: int = 1,
+    page_size: int = 20,
+) -> ProblemManageListResponse:
+    """Return paginated list of all problems (public + hidden) with test case counts."""
+    filters = []
+
+    vis = (visibility or "ALL").strip().upper()
+    if vis == "PUBLIC":
+        filters.append(Problem.is_public == True)
+    elif vis == "HIDDEN":
+        filters.append(Problem.is_public == False)
+
+    if search:
+        cleaned = search.strip().lower()
+        if cleaned:
+            pattern = f"%{cleaned}%"
+            filters.append(
+                or_(
+                    func.lower(Problem.code).like(pattern),
+                    func.lower(Problem.title).like(pattern),
+                )
+            )
+
+    if difficulty:
+        normalized_diff = difficulty.strip().upper()
+        if normalized_diff:
+            filters.append(func.upper(Problem.difficulty) == normalized_diff)
+
+    total = int(
+        db.scalar(select(func.count()).select_from(Problem).where(*filters)) or 0
+    )
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+
+    rows = db.scalars(
+        select(Problem)
+        .options(selectinload(Problem.tags))
+        .where(*filters)
+        .order_by(Problem.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    counts_map: dict[int, tuple[int, int]] = {}
+    if rows:
+        problem_ids = [row.id for row in rows]
+        tc_stats = db.execute(
+            select(
+                TestCase.problem_id,
+                func.count(TestCase.id),
+                func.coalesce(
+                    func.sum(case((TestCase.is_sample == True, 1), else_=0)), 0
+                ),
+            )
+            .where(TestCase.problem_id.in_(problem_ids))
+            .group_by(TestCase.problem_id)
+        ).all()
+        for pid, tc_total, tc_sample in tc_stats:
+            counts_map[int(pid)] = (int(tc_total or 0), int(tc_sample or 0))
+
+    items: list[ProblemManageSummaryResponse] = []
+    for row in rows:
+        tc_total, tc_sample = counts_map.get(row.id, (0, 0))
+        base = ProblemSummaryResponse.model_validate(row)
+        items.append(
+            ProblemManageSummaryResponse(
+                **base.model_dump(),
+                created_by=row.created_by,
+                test_case_count=tc_total,
+                sample_count=tc_sample,
+            )
+        )
+
+    return ProblemManageListResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
     )

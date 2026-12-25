@@ -19,8 +19,8 @@ from worker.db import (
     TestCase,
     claim_submission_for_judging,
 )
-from worker.main import parse_job_submission_id, process_job
-from worker.sandbox import DockerSandboxRunner, normalize_output
+from worker.main import WORKER_HEARTBEAT_KEY, parse_job_submission_id, process_job, publish_worker_heartbeat
+from worker.sandbox import LANGUAGE_SPECS, SUPPORTED_LANGUAGES, DockerSandboxRunner, normalize_output
 
 
 def _docker_sandbox_available(image_name: str) -> bool:
@@ -122,6 +122,35 @@ class JudgeWorkerUnitTests(unittest.TestCase):
         )
         self.assertEqual(verdict, "SKIPPED")
 
+    def test_process_job_publishes_realtime_events_on_failure(self) -> None:
+        class FakePubSubRedis:
+            def __init__(self) -> None:
+                self.published: list[tuple[str, str]] = []
+
+            def publish(self, channel: str, message: str) -> int:
+                self.published.append((channel, message))
+                return 1
+
+        sub_id = self._create_submission("python", "print(1)")
+
+        class FailingRunner(DockerSandboxRunner):
+            def judge(self, ctx):  # type: ignore[override]
+                raise RuntimeError("Simulated docker failure")
+
+        fake_redis = FakePubSubRedis()
+        verdict = process_job(
+            json.dumps({"submission_id": sub_id}),
+            self.SessionTesting,
+            FailingRunner(self.settings),
+            self.settings,
+            redis_client=fake_redis,  # type: ignore[arg-type]
+        )
+        self.assertEqual(verdict, "FAILED")
+        self.assertEqual(len(fake_redis.published), 2)
+        self.assertEqual(fake_redis.published[0][0], f"antoj:submission:{sub_id}:events")
+        self.assertEqual(json.loads(fake_redis.published[0][1])["status"], "Judging")
+        self.assertEqual(json.loads(fake_redis.published[1][1])["status"], "Failed")
+
     def test_live_docker_verdicts_cpp_and_python(self) -> None:
         if not _docker_sandbox_available(self.settings.sandbox_image):
             self.skipTest("Docker sandbox image not available in this environment")
@@ -195,6 +224,43 @@ class JudgeWorkerUnitTests(unittest.TestCase):
             ).all()
             self.assertEqual(len(results_ac), 3)
             self.assertTrue(all(r.status == "AC" for r in results_ac))
+            self.assertTrue(all(r.memory_kb is not None for r in results_ac))
+
+            s_ce = session.get(Submission, sub_ce)
+            assert s_ce is not None
+            self.assertEqual(s_ce.verdict, "CE")
+            self.assertIsNotNone(s_ce.compile_error)
+            self.assertIn("undeclared_var", s_ce.compile_error or "")
+
+            s_re = session.get(Submission, sub_re)
+            assert s_re is not None
+            self.assertEqual(s_re.verdict, "RE")
+            self.assertIsNotNone(s_re.compile_error)
+
+    def test_expanded_language_specs_and_worker_heartbeat(self) -> None:
+        self.assertEqual(set(SUPPORTED_LANGUAGES), {"c", "cpp", "python", "java", "javascript"})
+        self.assertEqual(LANGUAGE_SPECS["c"]["source_file"], "main.c")
+        self.assertIn("gcc", LANGUAGE_SPECS["c"]["compile_cmd"])  # type: ignore[arg-type]
+        self.assertEqual(LANGUAGE_SPECS["java"]["source_file"], "Main.java")
+        self.assertIn("javac", LANGUAGE_SPECS["java"]["compile_cmd"])  # type: ignore[arg-type]
+        self.assertEqual(LANGUAGE_SPECS["javascript"]["source_file"], "solution.js")
+        self.assertIsNone(LANGUAGE_SPECS["javascript"]["compile_cmd"])
+        self.assertIn("node", LANGUAGE_SPECS["javascript"]["run_cmd"])  # type: ignore[arg-type]
+
+        saved: dict[str, tuple[str, int | None]] = {}
+
+        class FakeRedis:
+            def set(self, key: str, value: str, ex: int | None = None) -> bool:
+                saved[key] = (value, ex)
+                return True
+
+        publish_worker_heartbeat(FakeRedis(), self.settings)  # type: ignore[arg-type]
+        self.assertIn(WORKER_HEARTBEAT_KEY, saved)
+        raw, ttl = saved[WORKER_HEARTBEAT_KEY]
+        self.assertEqual(ttl, 30)
+        payload = json.loads(raw)
+        self.assertEqual(set(payload["supported_languages"]), set(SUPPORTED_LANGUAGES))
+        self.assertIn("updated_at", payload)
 
 
 if __name__ == "__main__":

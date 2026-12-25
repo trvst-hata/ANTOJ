@@ -5,11 +5,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.tag import TagResponse
+
 ProblemDifficulty = Literal["EASY", "MEDIUM", "HARD"]
-MyProblemStatus = Literal["AC", "ATTEMPTED", "NONE"]
-MyStatusFilter = Literal["all", "AC", "ATTEMPTED", "NONE"]
-ProblemSortBy = Literal["code", "difficulty", "solved_count", "ac_rate"]
-SortDirection = Literal["asc", "desc"]
+ProblemVisibilityFilter = Literal["ALL", "PUBLIC", "HIDDEN"]
+UserProblemStatus = Literal["AC", "ATTEMPTED", "UNTRIED"]
+ProblemStatusFilter = Literal["ALL", "SOLVED", "ATTEMPTED", "UNSOLVED"]
+ProblemSortBy = Literal["id", "code", "title", "difficulty", "ac_rate", "accepted_count"]
+SortOrder = Literal["asc", "desc"]
 
 
 class ProblemSummaryResponse(BaseModel):
@@ -26,10 +29,11 @@ class ProblemSummaryResponse(BaseModel):
     is_public: bool
     contest_id: int | None = None
     created_at: datetime
-    my_status: MyProblemStatus = "NONE"
-    solved_count: int = 0
+    accepted_count: int = 0
     submission_count: int = 0
-    ac_rate: float = 0.0
+    acceptance_rate: float = 0.0
+    user_status: UserProblemStatus | None = None
+    tags: list[TagResponse] = Field(default_factory=list)
 
 
 class ProblemListResponse(BaseModel):
@@ -75,6 +79,7 @@ class ProblemCreateRequest(BaseModel):
     memory_limit_mb: int = Field(256, gt=0)
     is_public: bool = True
     contest_id: int | None = None
+    tag_ids: list[int] = Field(default_factory=list)
 
 
 class ProblemUpdateRequest(BaseModel):
@@ -89,6 +94,7 @@ class ProblemUpdateRequest(BaseModel):
     memory_limit_mb: int | None = Field(None, gt=0)
     is_public: bool | None = None
     contest_id: int | None = None
+    tag_ids: list[int] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -117,6 +123,24 @@ class ProblemManageResponse(ProblemSummaryResponse):
     output_format: str | None = None
     constraints: str | None = None
     created_by: int | None = None
+
+
+class ProblemManageSummaryResponse(ProblemSummaryResponse):
+    """Problem summary returned for Admin/Setter management table."""
+
+    created_by: int | None = None
+    test_case_count: int = 0
+    sample_count: int = 0
+
+
+class ProblemManageListResponse(BaseModel):
+    """Paginated list of all problems (including hidden drafts) for management."""
+
+    items: list[ProblemManageSummaryResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 
 
 class TestCaseManageResponse(BaseModel):

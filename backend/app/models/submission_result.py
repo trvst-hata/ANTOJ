@@ -20,4 +20,5 @@ class SubmissionResult(Base):
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     execution_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memory_kb: Mapped[int | None] = mapped_column(Integer, nullable=True)
     actual_output: Mapped[str | None] = mapped_column(Text, nullable=True)

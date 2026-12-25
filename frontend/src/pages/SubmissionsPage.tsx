@@ -35,6 +35,7 @@ const PAGE_SIZE = 20;
 
 const VERDICT_LEGEND: Array<{ status: string; verdict: string | null; desc: string }> = [
   { status: 'Completed', verdict: 'AC', desc: 'Chính xác hoàn toàn' },
+  { status: 'Completed', verdict: 'PA', desc: 'Đúng một phần (tính điểm tỷ lệ)' },
   { status: 'Completed', verdict: 'WA', desc: 'Sai kết quả đầu ra' },
   { status: 'Completed', verdict: 'TLE', desc: 'Vượt giới hạn thời gian' },
   { status: 'Completed', verdict: 'MLE', desc: 'Vượt giới hạn bộ nhớ' },
@@ -272,6 +273,9 @@ export function SubmissionsPage() {
                           {sub.total_test_cases > 0
                             ? `${sub.passed_test_cases}/${sub.total_test_cases}`
                             : '—'}
+                          <div className="text-[10px] font-semibold text-[#0f766e]">
+                            {sub.score ?? 0}/{sub.max_score ?? 100}đ
+                          </div>
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs tabular-nums text-slate-700">
                           {formatTimeMs(sub.execution_time_ms)}

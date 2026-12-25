@@ -1,6 +1,13 @@
 """SQLAlchemy ORM models."""
 
 from app.models.comment import ProblemComment
+from app.models.community import (
+    Announcement,
+    AnnouncementComment,
+    AnnouncementLike,
+    CommunityProposal,
+    CommunityReport,
+)
 from app.models.contest import Contest, ContestProblem, ContestRegistration
 from app.models.organization import (
     Course,
@@ -26,6 +33,11 @@ __all__ = [
     "PasswordResetToken",
     "Problem",
     "ProblemComment",
+    "Announcement",
+    "AnnouncementLike",
+    "AnnouncementComment",
+    "CommunityProposal",
+    "CommunityReport",
     "RatingHistory",
     "Tag",
     "problem_tags",

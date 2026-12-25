@@ -10,21 +10,31 @@ export type RatingTierName =
   | 'Master'
   | 'Grandmaster';
 
+export type LeaderboardSortBy = 'rating' | 'score' | 'contribution';
+
 export interface LeaderboardUserItem {
   rank: number;
   user_id: number;
   username: string;
   role: string;
+  avatar_url?: string | null;
+  display_name?: string | null;
   rating: number;
   max_rating: number;
   tier: RatingTierName;
   contests_rated: number;
   solved_count: number;
+  total_score: number;
+  contribution: number;
+  rating_rank: number;
+  score_rank: number;
+  contribution_rank: number;
 }
 
 export interface LeaderboardResponse {
   items: LeaderboardUserItem[];
   total: number;
+  sort_by?: LeaderboardSortBy;
   my_rank: LeaderboardUserItem | NoneOrItem;
 }
 
@@ -48,21 +58,53 @@ export interface RecentAcceptedItem {
   accepted_at: string;
 }
 
+export interface UserRecentSubmissionItem {
+  id: number;
+  problem_id: number;
+  problem_code: string;
+  problem_title: string;
+  language: string;
+  verdict: string | null;
+  score: number;
+  max_score: number;
+  execution_time_ms: number | null;
+  created_at: string;
+}
+
+export interface UserProfileUpdatePayload {
+  display_name?: string | null;
+  school?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+}
+
 export interface UserProfileResponse {
   user_id: number;
   username: string;
   role: string;
+  avatar_url?: string | null;
+  display_name?: string | null;
+  school?: string | null;
+  bio?: string | null;
   created_at: string;
   rating: number;
   max_rating: number;
+  min_rating: number;
   tier: RatingTierName;
   rank: number;
   contests_rated: number;
   solved_count: number;
+  total_score: number;
+  score_rank: number;
+  contribution: number;
+  contribution_rank: number;
   submissions_count: number;
   ac_rate: number;
+  submissions_last_year: number;
+  submission_heatmap: Record<string, number>;
   rating_history: RatingHistoryItem[];
   recent_accepted: RecentAcceptedItem[];
+  recent_submissions: UserRecentSubmissionItem[];
 }
 
 export interface HomePlatformStats {

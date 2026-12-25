@@ -132,6 +132,7 @@ export function OrgDetailPage() {
   const [probDiff, setProbDiff] = useState<ProblemDifficulty>('EASY');
   const [probTimeMs, setProbTimeMs] = useState(1000);
   const [probMemMb, setProbMemMb] = useState(256);
+  const [probMaxScore, setProbMaxScore] = useState(100);
   const [probDesc, setProbDesc] = useState('');
   const [probInputFmt, setProbInputFmt] = useState('');
   const [probOutputFmt, setProbOutputFmt] = useState('');
@@ -155,6 +156,7 @@ export function OrgDetailPage() {
   const [contestStart, setContestStart] = useState(() => defaultDateTimeLocal(0));
   const [contestEnd, setContestEnd] = useState(() => defaultDateTimeLocal(2));
   const [contestIsRated, setContestIsRated] = useState(false);
+  const [contestPassword, setContestPassword] = useState('');
   const [contestCodesInput, setContestCodesInput] = useState('');
   const [creatingContest, setCreatingContest] = useState(false);
 
@@ -272,6 +274,7 @@ export function OrgDetailPage() {
         difficulty: probDiff,
         time_limit_ms: probTimeMs,
         memory_limit_mb: probMemMb,
+        max_score: probMaxScore,
         test_cases: validCases,
       });
       setProbCode('');
@@ -283,6 +286,7 @@ export function OrgDetailPage() {
       setProbDiff('EASY');
       setProbTimeMs(1000);
       setProbMemMb(256);
+      setProbMaxScore(100);
       setProbTestCases([{ ...EMPTY_TC }]);
       setShowProblemForm(false);
       setNotice(`Đã tạo bài tập nội bộ "${created.code}".`);
@@ -361,11 +365,13 @@ export function OrgDetailPage() {
         start_time: new Date(contestStart).toISOString(),
         end_time: new Date(contestEnd).toISOString(),
         is_rated: contestIsRated,
+        password: contestPassword.trim() || null,
         problem_codes: codes,
       });
       setContestTitle('');
       setContestDesc('');
       setContestIsRated(false);
+      setContestPassword('');
       setContestCodesInput('');
       setShowContestForm(false);
       setNotice(`Đã tạo kỳ thi nội bộ "${created.title}".`);
@@ -1028,6 +1034,17 @@ export function OrgDetailPage() {
                         className="h-8 w-full rounded border border-[#dfe3ea] px-2.5 text-xs"
                       />
                     </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600">Điểm tối đa</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        value={probMaxScore}
+                        onChange={(e) => setProbMaxScore(Number(e.target.value) || 100)}
+                        className="h-8 w-full rounded border border-[#dfe3ea] px-2.5 text-xs"
+                      />
+                    </div>
                   </div>
                   <textarea
                     rows={4}
@@ -1180,7 +1197,7 @@ export function OrgDetailPage() {
                           </div>
                           <p className="text-sm font-semibold text-slate-900">{p.title}</p>
                           <p className="text-xs text-slate-500">
-                            {p.time_limit_ms}ms · {p.memory_limit_mb}MB · {p.test_case_count} test ({p.sample_count} mẫu)
+                            {p.max_score ?? 100}đ · {p.time_limit_ms}ms · {p.memory_limit_mb}MB · {p.test_case_count} test ({p.sample_count} mẫu)
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
@@ -1280,15 +1297,24 @@ export function OrgDetailPage() {
                       <input type="datetime-local" required value={contestEnd} onChange={(e) => setContestEnd(e.target.value)} className="h-9 w-full rounded-md border border-[#dfe3ea] px-3 text-sm" />
                     </div>
                   </div>
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={contestIsRated}
+                        onChange={(e) => setContestIsRated(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#0f766e]"
+                      />
+                      <span>Tính điểm Rating (Rated)</span>
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={contestIsRated}
-                      onChange={(e) => setContestIsRated(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[#0f766e]"
+                      type="password"
+                      value={contestPassword}
+                      onChange={(e) => setContestPassword(e.target.value)}
+                      placeholder="Mật khẩu phòng thi (tuỳ chọn)"
+                      className="h-8 w-full rounded-md border border-[#dfe3ea] px-3 text-xs"
                     />
-                    <span>Tính điểm Rating (Rated)</span>
-                  </label>
+                  </div>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-700">
                       Mã bài tập (phân tách bởi dấu phẩy, tùy chọn)
@@ -1339,6 +1365,11 @@ export function OrgDetailPage() {
                             ) : (
                               <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
                                 Unrated
+                              </span>
+                            )}
+                            {c.has_password && (
+                              <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                🔒 Có mật khẩu
                               </span>
                             )}
                             <span className="inline-flex items-center gap-1 text-xs text-slate-500">

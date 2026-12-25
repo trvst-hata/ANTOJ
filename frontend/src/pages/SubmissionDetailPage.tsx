@@ -387,6 +387,9 @@ export function SubmissionDetailPage() {
                   verbose
                   className="px-2.5 py-1 text-xs"
                 />
+                <span className="rounded border border-teal-200 bg-teal-50 px-2 py-0.5 font-mono text-xs font-semibold text-[#0f766e]">
+                  {submission.score ?? 0} / {submission.max_score ?? 100} điểm
+                </span>
                 <span className="rounded border border-[#dfe3ea] bg-white px-2 py-0.5 font-mono text-xs text-slate-700">
                   {LANGUAGE_LABEL[submission.language] ?? submission.language}
                 </span>

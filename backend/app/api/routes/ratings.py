@@ -4,20 +4,24 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin_or_setter
-from app.core.security import get_optional_bearer_user
+from app.core.security import get_optional_bearer_user, require_bearer_user
 from app.db.session import get_db
 from app.models.user import User
+from app.schemas.auth import UserResponse
 from app.schemas.rating import (
     ContestRatingCalculateResponse,
     HomeSummaryResponse,
     LeaderboardResponse,
+    LeaderboardSortBy,
     UserProfileResponse,
+    UserProfileUpdateRequest,
 )
 from app.services.rating_service import (
     calculate_contest_ratings,
     get_home_summary,
     get_leaderboard,
     get_user_profile,
+    update_my_profile,
 )
 
 router = APIRouter(tags=["ratings"])
@@ -33,6 +37,7 @@ def read_rating_leaderboard(
     limit: int = Query(default=50, ge=1, le=200),
     search: str | None = Query(default=None, max_length=100),
     tier: str | None = Query(default=None, max_length=40),
+    sort_by: LeaderboardSortBy = Query(default="rating"),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_bearer_user),
 ) -> LeaderboardResponse:
@@ -41,6 +46,7 @@ def read_rating_leaderboard(
         limit=limit,
         search=search,
         tier=tier,
+        sort_by=sort_by,
         current_user=current_user,
     )
 
@@ -75,6 +81,20 @@ def calculate_contest_ratings_endpoint(
         contest_id=contest_id,
         recalculate=recalculate,
     )
+
+
+@router.put(
+    "/api/users/me/profile",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update current user's avatar, display name, school, and bio",
+)
+def update_my_profile_endpoint(
+    payload: UserProfileUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_bearer_user),
+) -> UserResponse:
+    return update_my_profile(db, current_user=current_user, payload=payload)
 
 
 @router.get(

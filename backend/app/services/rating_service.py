@@ -1,16 +1,27 @@
 """Codeforces-style Elo Rating calculation, leaderboard, home summary, and user profile service."""
 
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 import math
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.models.comment import ProblemComment
+from app.models.community import (
+    Announcement,
+    AnnouncementComment,
+    AnnouncementLike,
+    CommunityProposal,
+    CommunityReport,
+)
 from app.models.contest import Contest, ContestProblem, ContestRegistration
 from app.models.problem import Problem
 from app.models.rating import RatingHistory
 from app.models.submission import Submission
 from app.models.user import User
+from app.schemas.auth import UserResponse
 from app.schemas.contest import ContestSummaryResponse
 from app.schemas.rating import (
     ContestRatingCalculateResponse,
@@ -18,11 +29,14 @@ from app.schemas.rating import (
     HomePlatformStats,
     HomeSummaryResponse,
     LeaderboardResponse,
+    LeaderboardSortBy,
     LeaderboardUserItem,
     RatingHistoryItem,
     RatingTierName,
     RecentAcceptedItem,
     UserProfileResponse,
+    UserProfileUpdateRequest,
+    UserRecentSubmissionItem,
 )
 from app.services.contest_service import (
     as_utc_aware,
@@ -56,7 +70,100 @@ def rating_to_tier(rating: int) -> RatingTierName:
     return "Grandmaster"
 
 
-def _build_ranked_users(db: Session) -> list[LeaderboardUserItem]:
+def _compute_total_scores(db: Session) -> dict[int, float]:
+    """Sum best score per distinct problem across all submissions for each user."""
+    rows = db.execute(
+        select(
+            Submission.user_id,
+            Submission.problem_id,
+            Submission.verdict,
+            Submission.score,
+            Submission.max_score,
+            Problem.max_score,
+        ).join(Problem, Problem.id == Submission.problem_id)
+    ).all()
+    best_by_user_prob: dict[tuple[int, int], float] = {}
+    for uid, pid, verdict, sub_score, sub_max, prob_max in rows:
+        eff_max = float(sub_max or prob_max or 100)
+        if verdict == "AC":
+            val = eff_max
+        else:
+            val = min(eff_max, max(0.0, float(sub_score or 0.0)))
+        key = (int(uid), int(pid))
+        if val > best_by_user_prob.get(key, 0.0):
+            best_by_user_prob[key] = val
+
+    totals: dict[int, float] = defaultdict(float)
+    for (uid, _pid), sc in best_by_user_prob.items():
+        totals[uid] += sc
+    return {uid: round(sc, 2) for uid, sc in totals.items()}
+
+
+def _compute_contributions(db: Session) -> dict[int, int]:
+    """Compute community contribution score per user from authored content & reviews."""
+    contrib: dict[int, int] = defaultdict(int)
+
+    for uid, cnt in db.execute(
+        select(Problem.created_by, func.count(Problem.id))
+        .where(Problem.is_public == True, Problem.created_by.is_not(None))
+        .group_by(Problem.created_by)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 20
+
+    for uid, cnt in db.execute(
+        select(Contest.created_by, func.count(Contest.id))
+        .where(Contest.created_by.is_not(None))
+        .group_by(Contest.created_by)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 15
+
+    for uid, cnt in db.execute(
+        select(Announcement.author_id, func.count(Announcement.id))
+        .where(Announcement.author_id.is_not(None))
+        .group_by(Announcement.author_id)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 10
+
+    for uid, cnt in db.execute(
+        select(Announcement.author_id, func.count(AnnouncementLike.id))
+        .join(AnnouncementLike, AnnouncementLike.announcement_id == Announcement.id)
+        .where(Announcement.author_id.is_not(None))
+        .group_by(Announcement.author_id)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 2
+
+    for uid, prop_status, cnt in db.execute(
+        select(CommunityProposal.user_id, CommunityProposal.status, func.count(CommunityProposal.id))
+        .group_by(CommunityProposal.user_id, CommunityProposal.status)
+    ).all():
+        if prop_status == "APPROVED":
+            contrib[int(uid)] += int(cnt or 0) * 10
+        elif prop_status == "PENDING":
+            contrib[int(uid)] += int(cnt or 0) * 3
+
+    for uid, cnt in db.execute(
+        select(ProblemComment.user_id, func.count(ProblemComment.id)).group_by(ProblemComment.user_id)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 2
+
+    for uid, cnt in db.execute(
+        select(AnnouncementComment.user_id, func.count(AnnouncementComment.id)).group_by(AnnouncementComment.user_id)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 1
+
+    for uid, cnt in db.execute(
+        select(CommunityReport.user_id, func.count(CommunityReport.id))
+        .where(CommunityReport.status == "RESOLVED")
+        .group_by(CommunityReport.user_id)
+    ).all():
+        contrib[int(uid)] += int(cnt or 0) * 5
+
+    return dict(contrib)
+
+
+def _build_ranked_users(
+    db: Session, *, sort_by: LeaderboardSortBy = "rating"
+) -> list[LeaderboardUserItem]:
     users = db.scalars(select(User).where(User.is_active == True)).all()
     if not users:
         return []
@@ -67,20 +174,41 @@ def _build_ranked_users(db: Session) -> list[LeaderboardUserItem]:
         .group_by(Submission.user_id)
     ).all()
     solved_map = {int(uid): int(cnt or 0) for uid, cnt in solved_rows}
+    score_map = _compute_total_scores(db)
+    contrib_map = _compute_contributions(db)
 
-    ranked = [
+    base_rows = [
         {
             "user_id": u.id,
             "username": u.username,
             "role": u.role,
+            "avatar_url": u.avatar_url,
+            "display_name": u.display_name,
             "rating": int(u.rating if u.rating is not None else DEFAULT_RATING),
             "max_rating": int(u.max_rating if u.max_rating is not None else DEFAULT_RATING),
             "contests_rated": int(u.contests_rated or 0),
             "solved_count": solved_map.get(u.id, 0),
+            "total_score": score_map.get(u.id, 0.0),
+            "contribution": contrib_map.get(u.id, 0),
         }
         for u in users
     ]
-    ranked.sort(key=lambda x: (-x["rating"], -x["solved_count"], x["user_id"]))
+
+    rating_order = sorted(base_rows, key=lambda x: (-x["rating"], -x["solved_count"], x["user_id"]))
+    score_order = sorted(base_rows, key=lambda x: (-x["total_score"], -x["solved_count"], x["user_id"]))
+    contrib_order = sorted(base_rows, key=lambda x: (-x["contribution"], -x["solved_count"], x["user_id"]))
+
+    rating_rank_map = {r["user_id"]: idx for idx, r in enumerate(rating_order, start=1)}
+    score_rank_map = {r["user_id"]: idx for idx, r in enumerate(score_order, start=1)}
+    contrib_rank_map = {r["user_id"]: idx for idx, r in enumerate(contrib_order, start=1)}
+
+    chosen = (
+        score_order
+        if sort_by == "score"
+        else contrib_order
+        if sort_by == "contribution"
+        else rating_order
+    )
 
     return [
         LeaderboardUserItem(
@@ -88,13 +216,20 @@ def _build_ranked_users(db: Session) -> list[LeaderboardUserItem]:
             user_id=row["user_id"],
             username=row["username"],
             role=row["role"],
+            avatar_url=row["avatar_url"],
+            display_name=row["display_name"],
             rating=row["rating"],
             max_rating=row["max_rating"],
             tier=rating_to_tier(row["rating"]),
             contests_rated=row["contests_rated"],
             solved_count=row["solved_count"],
+            total_score=row["total_score"],
+            contribution=row["contribution"],
+            rating_rank=rating_rank_map[row["user_id"]],
+            score_rank=score_rank_map[row["user_id"]],
+            contribution_rank=contrib_rank_map[row["user_id"]],
         )
-        for idx, row in enumerate(ranked, start=1)
+        for idx, row in enumerate(chosen, start=1)
     ]
 
 
@@ -104,9 +239,10 @@ def get_leaderboard(
     limit: int = 50,
     search: str | None = None,
     tier: str | None = None,
+    sort_by: LeaderboardSortBy = "rating",
     current_user: User | None = None,
 ) -> LeaderboardResponse:
-    all_ranked = _build_ranked_users(db)
+    all_ranked = _build_ranked_users(db, sort_by=sort_by)
     my_rank = (
         next((item for item in all_ranked if item.user_id == current_user.id), None)
         if current_user is not None
@@ -116,7 +252,11 @@ def get_leaderboard(
     filtered = all_ranked
     if search and search.strip():
         kw = search.strip().lower()
-        filtered = [item for item in filtered if kw in item.username.lower()]
+        filtered = [
+            item
+            for item in filtered
+            if kw in item.username.lower() or (item.display_name and kw in item.display_name.lower())
+        ]
 
     if tier and tier.strip():
         tier_norm = tier.strip().lower()
@@ -125,6 +265,7 @@ def get_leaderboard(
     return LeaderboardResponse(
         items=filtered[: max(1, min(limit, 200))],
         total=len(filtered),
+        sort_by=sort_by,
         my_rank=my_rank,
     )
 
@@ -241,6 +382,7 @@ def get_home_summary(
                         if c.rating_calculated_at is not None
                         else None
                     ),
+                    has_password=bool(c.password_hash),
                     created_by=c.created_by,
                     created_at=as_utc_aware(c.created_at),
                 )
@@ -337,23 +479,106 @@ def get_user_profile(db: Session, *, username: str) -> UserProfileResponse:
 
     rating_val = int(user.rating if user.rating is not None else DEFAULT_RATING)
     max_rating_val = int(user.max_rating if user.max_rating is not None else DEFAULT_RATING)
+    history = _fetch_user_rating_history(db, user.id, newest_first=False)
+    min_rating_val = min((h.new_rating for h in history), default=0)
+
+    # Yearly submission activity heatmap (last 365 days)
+    cutoff = utc_now_naive() - timedelta(days=364)
+    sub_dates = db.scalars(
+        select(Submission.created_at).where(
+            Submission.user_id == user.id,
+            Submission.created_at >= cutoff,
+        )
+    ).all()
+    heatmap: dict[str, int] = defaultdict(int)
+    for dt in sub_dates:
+        key = as_utc_naive(dt).strftime("%Y-%m-%d")
+        heatmap[key] += 1
+
+    # Latest 20 submissions for profile "Bài nộp" tab
+    recent_sub_rows = db.execute(
+        select(Submission, Problem.code, Problem.title, Problem.max_score)
+        .join(Problem, Problem.id == Submission.problem_id)
+        .where(Submission.user_id == user.id, Problem.is_public == True)
+        .order_by(Submission.created_at.desc(), Submission.id.desc())
+        .limit(20)
+    ).all()
+    recent_submissions = [
+        UserRecentSubmissionItem(
+            id=s.id,
+            problem_id=s.problem_id,
+            problem_code=pcode,
+            problem_title=ptitle,
+            language=s.language,
+            verdict=s.verdict,
+            score=float(s.score or (pmax if s.verdict == "AC" else 0.0)),
+            max_score=int(s.max_score or pmax or 100),
+            execution_time_ms=s.execution_time_ms,
+            created_at=as_utc_aware(s.created_at),
+        )
+        for s, pcode, ptitle, pmax in recent_sub_rows
+    ]
 
     return UserProfileResponse(
         user_id=user.id,
         username=user.username,
         role=user.role,
+        avatar_url=user.avatar_url,
+        display_name=user.display_name,
+        school=user.school,
+        bio=user.bio,
         created_at=as_utc_aware(user.created_at),
         rating=rating_val,
         max_rating=max_rating_val,
+        min_rating=min_rating_val,
         tier=rating_to_tier(rating_val),
         rank=rank_val,
         contests_rated=int(user.contests_rated or 0),
         solved_count=solved_count,
+        total_score=rank_entry.total_score if rank_entry is not None else 0.0,
+        score_rank=rank_entry.score_rank if rank_entry is not None else rank_val,
+        contribution=rank_entry.contribution if rank_entry is not None else 0,
+        contribution_rank=rank_entry.contribution_rank if rank_entry is not None else rank_val,
         submissions_count=submissions_count,
         ac_rate=ac_rate,
-        rating_history=_fetch_user_rating_history(db, user.id, newest_first=False),
+        submissions_last_year=len(sub_dates),
+        submission_heatmap=dict(heatmap),
+        rating_history=history,
         recent_accepted=recent_accepted,
+        recent_submissions=recent_submissions,
     )
+
+
+def update_my_profile(
+    db: Session,
+    *,
+    current_user: User,
+    payload: UserProfileUpdateRequest,
+) -> UserResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    if "display_name" in updates:
+        val = (updates["display_name"] or "").strip()
+        current_user.display_name = val or None
+    if "school" in updates:
+        val = (updates["school"] or "").strip()
+        current_user.school = val or None
+    if "bio" in updates:
+        val = (updates["bio"] or "").strip()
+        current_user.bio = val or None
+    if "avatar_url" in updates:
+        raw_av = (updates["avatar_url"] or "").strip()
+        if not raw_av:
+            current_user.avatar_url = None
+        elif raw_av.startswith(("https://", "http://", "/", "data:image/")):
+            current_user.avatar_url = raw_av
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Đường dẫn ảnh đại diện không hợp lệ (hỗ trợ URL https://, http:// hoặc ảnh tải lên).",
+            )
+    db.commit()
+    db.refresh(current_user)
+    return UserResponse.model_validate(current_user)
 
 
 def _win_probability(ra: float, rb: float) -> float:

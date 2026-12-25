@@ -11,6 +11,10 @@ export interface User {
   rating?: number;
   max_rating?: number;
   contests_rated?: number;
+  avatar_url?: string | null;
+  display_name?: string | null;
+  school?: string | null;
+  bio?: string | null;
   created_at?: string;
 }
 

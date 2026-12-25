@@ -23,6 +23,8 @@ class JudgeOutcome:
     memory_kb: int
     case_results: list[CaseExecutionResult]
     detail: str | None = None
+    score: float = 0.0
+    max_score: int = 100
 
 
 def normalize_output(text: str) -> str:
@@ -369,12 +371,15 @@ class DockerSandboxRunner:
                     memory_kb=0,
                     case_results=[],
                     detail=compile_err,
+                    score=0.0,
+                    max_score=ctx.max_score,
                 )
 
             case_results: list[CaseExecutionResult] = []
             max_time_ms = 0
             max_memory_kb = 0
-            final_verdict = "AC"
+            passed_count = 0
+            first_error_verdict: str | None = None
             error_detail: str | None = None
 
             for case in ctx.test_cases:
@@ -392,11 +397,22 @@ class DockerSandboxRunner:
                 case_results.append(res)
                 max_time_ms = max(max_time_ms, res.execution_time_ms)
                 max_memory_kb = max(max_memory_kb, res.memory_kb)
-                if res.status != "AC":
-                    final_verdict = res.status
-                    if res.status == "RE" and res.actual_output:
+                if res.status == "AC":
+                    passed_count += 1
+                else:
+                    if first_error_verdict is None:
+                        first_error_verdict = res.status
+                    if error_detail is None and res.status == "RE" and res.actual_output:
                         error_detail = f"Test #{case.order_index} (RE): {res.actual_output.strip()}"[:2000]
-                    break
+
+            total_cases = len(ctx.test_cases)
+            score = round((passed_count / total_cases) * ctx.max_score, 2) if total_cases > 0 else 0.0
+            if passed_count == total_cases:
+                final_verdict = "AC"
+            elif passed_count > 0:
+                final_verdict = "PA"
+            else:
+                final_verdict = first_error_verdict or "WA"
 
             return JudgeOutcome(
                 status="Completed",
@@ -405,6 +421,8 @@ class DockerSandboxRunner:
                 memory_kb=max_memory_kb,
                 case_results=case_results,
                 detail=error_detail,
+                score=score,
+                max_score=ctx.max_score,
             )
         finally:
             shutil.rmtree(job_root, ignore_errors=True)

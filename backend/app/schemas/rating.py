@@ -19,21 +19,32 @@ RatingTierName = Literal[
 ]
 
 
+LeaderboardSortBy = Literal["rating", "score", "contribution"]
+
+
 class LeaderboardUserItem(BaseModel):
     rank: int
     user_id: int
     username: str
     role: str
+    avatar_url: str | None = None
+    display_name: str | None = None
     rating: int
     max_rating: int
     tier: RatingTierName
     contests_rated: int
     solved_count: int
+    total_score: float = 0.0
+    contribution: int = 0
+    rating_rank: int = 0
+    score_rank: int = 0
+    contribution_rank: int = 0
 
 
 class LeaderboardResponse(BaseModel):
     items: list[LeaderboardUserItem]
     total: int
+    sort_by: LeaderboardSortBy = "rating"
     my_rank: LeaderboardUserItem | None = None
 
 
@@ -55,21 +66,53 @@ class RecentAcceptedItem(BaseModel):
     accepted_at: datetime
 
 
+class UserRecentSubmissionItem(BaseModel):
+    id: int
+    problem_id: int
+    problem_code: str
+    problem_title: str
+    language: str
+    verdict: str | None = None
+    score: float = 0.0
+    max_score: int = 100
+    execution_time_ms: int | None = None
+    created_at: datetime
+
+
+class UserProfileUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, max_length=120)
+    school: str | None = Field(default=None, max_length=160)
+    bio: str | None = Field(default=None, max_length=1000)
+    avatar_url: str | None = Field(default=None, max_length=500000)
+
+
 class UserProfileResponse(BaseModel):
     user_id: int
     username: str
     role: str
+    avatar_url: str | None = None
+    display_name: str | None = None
+    school: str | None = None
+    bio: str | None = None
     created_at: datetime
     rating: int
     max_rating: int
+    min_rating: int = 0
     tier: RatingTierName
     rank: int
     contests_rated: int
     solved_count: int
+    total_score: float = 0.0
+    score_rank: int = 0
+    contribution: int = 0
+    contribution_rank: int = 0
     submissions_count: int
     ac_rate: float
+    submissions_last_year: int = 0
+    submission_heatmap: dict[str, int] = Field(default_factory=dict)
     rating_history: list[RatingHistoryItem] = Field(default_factory=list)
     recent_accepted: list[RecentAcceptedItem] = Field(default_factory=list)
+    recent_submissions: list[UserRecentSubmissionItem] = Field(default_factory=list)
 
 
 class HomePlatformStats(BaseModel):

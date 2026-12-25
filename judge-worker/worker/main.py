@@ -91,17 +91,23 @@ def _publish_submission_event(
     verdict: str | None = None,
     execution_time_ms: int | None = None,
     memory_kb: int | None = None,
+    score: float | None = None,
+    max_score: int | None = None,
 ) -> None:
     """Publish a real-time judging update to Redis Pub/Sub without failing the worker."""
     if redis_client is None:
         return
-    payload = {
+    payload: dict[str, object] = {
         "submission_id": submission_id,
         "status": status,
         "verdict": verdict,
         "execution_time_ms": execution_time_ms,
         "memory_kb": memory_kb,
     }
+    if score is not None:
+        payload["score"] = score
+    if max_score is not None:
+        payload["max_score"] = max_score
     try:
         redis_client.publish(submission_events_channel(submission_id), json.dumps(payload))
     except RedisError as exc:
@@ -163,6 +169,8 @@ def process_job(
             memory_kb=outcome.memory_kb,
             case_results=outcome.case_results,
             compile_error=outcome.detail,
+            score=outcome.score,
+            max_score=outcome.max_score,
         )
 
     _publish_submission_event(
@@ -172,13 +180,17 @@ def process_job(
         verdict=outcome.verdict,
         execution_time_ms=outcome.execution_time_ms,
         memory_kb=outcome.memory_kb,
+        score=outcome.score,
+        max_score=outcome.max_score,
     )
 
     logger.info(
-        "Finished submission_id=%s -> status=%s verdict=%s time=%sms mem=%sKB",
+        "Finished submission_id=%s -> status=%s verdict=%s score=%s/%s time=%sms mem=%sKB",
         ctx.submission_id,
         outcome.status,
         outcome.verdict,
+        outcome.score,
+        outcome.max_score,
         outcome.execution_time_ms,
         outcome.memory_kb,
     )

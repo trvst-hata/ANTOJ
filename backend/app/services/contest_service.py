@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_password, verify_password
 from app.models.contest import Contest, ContestProblem, ContestRegistration
 from app.models.problem import Problem
 from app.models.submission import Submission
@@ -146,6 +147,7 @@ def _build_contest_summary(
             if contest.rating_calculated_at is not None
             else None
         ),
+        has_password=bool(contest.password_hash),
         created_by=contest.created_by,
         created_at=as_utc_aware(contest.created_at),
     )
@@ -374,12 +376,14 @@ def create_contest(
             detail="Thời gian kết thúc phải sau thời gian bắt đầu.",
         )
 
+    clean_password = payload.password.strip() if payload.password else ""
     contest = Contest(
         title=title,
         description=payload.description.strip() if payload.description else None,
         start_time=start_utc,
         end_time=end_utc,
         is_rated=payload.is_rated,
+        password_hash=hash_password(clean_password) if clean_password else None,
         created_by=current_user.id,
     )
     db.add(contest)
@@ -434,6 +438,12 @@ def update_contest(
     contest.end_time = new_end
     if "is_rated" in updates and updates["is_rated"] is not None:
         contest.is_rated = bool(updates["is_rated"])
+    if updates.get("clear_password"):
+        contest.password_hash = None
+    elif "password" in updates and updates["password"] is not None:
+        clean_pw = updates["password"].strip()
+        if clean_pw:
+            contest.password_hash = hash_password(clean_pw)
 
     db.commit()
     db.refresh(contest)
@@ -565,8 +575,15 @@ def remove_problem_from_contest(
 
 
 def register_contest(
-    db: Session, *, contest_id: int, current_user: User
+    db: Session,
+    *,
+    contest_id: int,
+    current_user: User,
+    password: str | None = None,
 ) -> ContestRegistrationResponse:
+    from app.services.organization_service import can_manage_org_by_id
+    from app.services.problem_service import can_manage_problems
+
     contest = _get_contest_or_404(db, contest_id)
     _ensure_org_contest_access(db, contest, current_user)
     c_status = compute_contest_status(contest.start_time, contest.end_time)
@@ -587,6 +604,18 @@ def register_contest(
             status_code=status.HTTP_409_CONFLICT,
             detail="Bạn đã đăng ký tham gia kỳ thi này.",
         )
+
+    if contest.password_hash:
+        is_manager = can_manage_problems(current_user) or (
+            contest.org_id is not None and can_manage_org_by_id(db, contest.org_id, current_user)
+        )
+        if not is_manager:
+            supplied = (password or "").strip()
+            if not supplied or not verify_password(supplied, contest.password_hash):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Mật khẩu kỳ thi không đúng hoặc chưa được nhập.",
+                )
 
     reg = ContestRegistration(contest_id=contest.id, user_id=current_user.id)
     db.add(reg)
@@ -639,7 +668,7 @@ def get_contest_standings(
     # Per (user_id, label) tracking state
     state: dict[int, dict[str, dict[str, int | str | None]]] = {
         uid: {
-            label: {"status": "NONE", "wrong": 0, "time": None}
+            label: {"status": "NONE", "wrong": 0, "time": None, "best_partial": 0}
             for label in problem_labels
         }
         for uid in user_map
@@ -655,7 +684,7 @@ def get_contest_standings(
         if sub.verdict in IGNORED_VERDICTS_FOR_PENALTY:
             continue
 
-        label, _points = meta
+        label, points = meta
         cell = state[sub.user_id][label]
         if cell["status"] == "AC":
             # Already accepted; ignore subsequent submissions for this problem
@@ -665,7 +694,11 @@ def get_contest_standings(
             minutes = max(0, int((sub_time - start_naive).total_seconds() // 60))
             cell["status"] = "AC"
             cell["time"] = minutes
+            cell["best_partial"] = points
         else:
+            if float(sub.score or 0.0) > 0:
+                partial_pts = int(round((float(sub.score) / max(1, int(sub.max_score or 100))) * points))
+                cell["best_partial"] = max(int(cell["best_partial"] or 0), min(points, partial_pts))
             cell["status"] = "WA"
             cell["wrong"] = int(cell["wrong"] or 0) + 1
 
@@ -686,6 +719,8 @@ def get_contest_standings(
                 total_score += points_by_label[label]
                 solved_count += 1
                 penalty_minutes += time_minutes + wrong_attempts * PENALTY_PER_WRONG_MINUTES
+            else:
+                total_score += int(raw["best_partial"] or 0)
 
             cells[label] = StandingProblemCell(
                 status=cell_status,  # type: ignore[arg-type]

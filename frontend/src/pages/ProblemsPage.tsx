@@ -394,7 +394,7 @@ export function ProblemsPage() {
                             {acceptedCount}
                           </TableCell>
                           <TableCell className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs tabular-nums text-slate-500">
-                            {problem.time_limit_ms} ms · {problem.memory_limit_mb} MB
+                            {problem.max_score ?? 100}đ · {problem.time_limit_ms} ms · {problem.memory_limit_mb} MB
                           </TableCell>
                         </TableRow>
                       );

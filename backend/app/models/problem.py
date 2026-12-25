@@ -1,11 +1,16 @@
 """ORM model for the Problems table."""
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.tag import problem_tags
+
+if TYPE_CHECKING:
+    from app.models.tag import Tag
 
 
 class Problem(Base):
@@ -32,4 +37,10 @@ class Problem(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+
+    tags: Mapped[list["Tag"]] = relationship(
+        "Tag",
+        secondary=problem_tags,
+        back_populates="problems",
     )

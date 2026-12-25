@@ -53,6 +53,16 @@ class Settings:
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str | None = None
+    frontend_url: str = "http://localhost:5173"
+    password_reset_expire_minutes: int = 15
+    email_provider: str = "log"
+    email_from: str = "ANTOJ <no-reply@antoj.local>"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    resend_api_key: str | None = None
 
     @property
     def sqlalchemy_database_uri(self) -> str:
@@ -109,4 +119,14 @@ def get_settings() -> Settings:
         google_client_id=(os.getenv("GOOGLE_CLIENT_ID") or "").strip() or None,
         google_client_secret=(os.getenv("GOOGLE_CLIENT_SECRET") or "").strip() or None,
         google_redirect_uri=(os.getenv("GOOGLE_REDIRECT_URI") or "").strip() or None,
+        frontend_url=(os.getenv("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/"),
+        password_reset_expire_minutes=int(os.getenv("PASSWORD_RESET_EXPIRE_MINUTES", "15")),
+        email_provider=(os.getenv("EMAIL_PROVIDER") or "log").strip().lower(),
+        email_from=(os.getenv("EMAIL_FROM") or "ANTOJ <no-reply@antoj.local>").strip(),
+        smtp_host=(os.getenv("SMTP_HOST") or "").strip(),
+        smtp_port=int(os.getenv("SMTP_PORT", "587")),
+        smtp_user=(os.getenv("SMTP_USER") or "").strip(),
+        smtp_password=os.getenv("SMTP_PASSWORD") or "",
+        smtp_use_tls=_parse_bool(os.getenv("SMTP_USE_TLS"), True),
+        resend_api_key=(os.getenv("RESEND_API_KEY") or "").strip() or None,
     )

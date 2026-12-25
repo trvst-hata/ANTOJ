@@ -12,6 +12,7 @@ import { ContestsPage } from './pages/ContestsPage';
 import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
@@ -53,11 +54,25 @@ function AppRoutes() {
           )
         }
       />
+      <Route
+        path="/reset-password"
+        element={
+          isAuthenticated ? (
+            <Navigate to="/problems" replace />
+          ) : (
+            <ResetPasswordPage />
+          )
+        }
+      />
       <Route path="/auth/login" element={<Navigate to="/login" replace />} />
       <Route path="/auth/register" element={<Navigate to="/register" replace />} />
       <Route
         path="/auth/forgot-password"
         element={<Navigate to="/forgot-password" replace />}
+      />
+      <Route
+        path="/auth/reset-password"
+        element={<Navigate to="/reset-password" replace />}
       />
       <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
       <Route path="/problems" element={<ProblemsPage />} />

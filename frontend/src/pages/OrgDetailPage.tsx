@@ -14,6 +14,7 @@ import {
   Home,
   Info,
   Lock,
+  Pencil,
   Plus,
   Send,
   Settings,
@@ -1390,6 +1391,19 @@ export function OrgDetailPage() {
                             </Button>
                           ) : (
                             <span className="text-xs text-slate-500">Tham gia để thi</span>
+                          )}
+                          {org.can_manage && (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-8 border-[#dfe3ea] bg-white text-xs"
+                            >
+                              <Link to={`/contests/${c.id}?edit=1`}>
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Sửa</span>
+                              </Link>
+                            </Button>
                           )}
                           {org.can_manage && (
                             <Button type="button" variant="outline" size="sm" onClick={() => void handleDeleteContest(c.id, c.title)} className="h-8 border-red-200 text-xs text-red-600 hover:bg-red-50">

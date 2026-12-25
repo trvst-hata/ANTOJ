@@ -1,4 +1,6 @@
 import type {
+  RunCodePayload,
+  RunCodeResult,
   SubmissionCreatePayload,
   SubmissionCreateResult,
   SubmissionDetail,
@@ -7,6 +9,15 @@ import type {
 } from '../types/problem';
 import { tokenStorage } from '../utils/tokenStorage';
 import { apiRequest, resolveApiUrl } from './api';
+
+export async function runCustomCode(
+  payload: RunCodePayload,
+): Promise<RunCodeResult> {
+  return apiRequest<RunCodeResult, RunCodePayload>('/api/submissions/run', {
+    method: 'POST',
+    body: payload,
+  });
+}
 
 export async function createSubmission(
   payload: SubmissionCreatePayload,

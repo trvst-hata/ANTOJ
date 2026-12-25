@@ -9,6 +9,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Terminal,
   Trophy,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -22,17 +23,46 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
 import { fetchProblemDetail } from '@/services/problemService';
-import { createSubmission } from '@/services/submissionService';
+import { createSubmission, runCustomCode } from '@/services/submissionService';
 import type {
   ProblemDetail,
   ProblemDifficulty,
+  RunCodeResult,
+  RunCodeStatus,
   SubmissionDetail,
   SupportedLanguage,
 } from '@/types/problem';
 import { LANGUAGE_LABEL } from '@/utils/ojFormat';
+
+function draftStorageKey(problemCode: string, lang: SupportedLanguage): string {
+  return `antoj:draft:${problemCode.trim().toUpperCase()}:${lang}`;
+}
+
+function loadDraftOrStarter(problemCode: string, lang: SupportedLanguage): string {
+  try {
+    const saved = window.localStorage.getItem(draftStorageKey(problemCode, lang));
+    if (saved !== null) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return STARTER_CODE[lang];
+}
+
+const RUN_STATUS_META: Record<
+  RunCodeStatus,
+  { label: string; variant: 'success' | 'destructive' | 'warning' | 'violet' }
+> = {
+  OK: { label: 'OK · Chạy thành công', variant: 'success' },
+  CE: { label: 'CE · Lỗi biên dịch', variant: 'violet' },
+  RE: { label: 'RE · Lỗi thực thi', variant: 'violet' },
+  TLE: { label: 'TLE · Quá thời gian', variant: 'warning' },
+  MLE: { label: 'MLE · Quá bộ nhớ', variant: 'warning' },
+  FAILED: { label: 'Lỗi sandbox', variant: 'destructive' },
+};
 
 const STARTER_CODE: Record<SupportedLanguage, string> = {
   cpp: `#include <iostream>
@@ -111,18 +141,64 @@ export function ProblemDetailPage() {
   const [language, setLanguage] = useState<SupportedLanguage>('cpp');
   const [codeByLanguage, setCodeByLanguage] = useState<
     Record<SupportedLanguage, string>
-  >({
-    cpp: STARTER_CODE.cpp,
-    python: STARTER_CODE.python,
-  });
+  >(() => ({
+    cpp: loadDraftOrStarter(code, 'cpp'),
+    python: loadDraftOrStarter(code, 'python'),
+  }));
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [editorReady, setEditorReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
 
+  const [customInput, setCustomInput] = useState('');
+  const [runningCode, setRunningCode] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [runResult, setRunResult] = useState<RunCodeResult | null>(null);
+  const draftTimerRef = useRef<number | null>(null);
+
   const editorContainerRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  // Reload drafts when navigating to a different problem
+  useEffect(() => {
+    setCodeByLanguage({
+      cpp: loadDraftOrStarter(code, 'cpp'),
+      python: loadDraftOrStarter(code, 'python'),
+    });
+    setDraftSavedAt(null);
+    setRunResult(null);
+    setRunError(null);
+  }, [code]);
+
+  // Debounced auto-save draft to localStorage per problem & language
+  useEffect(() => {
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    const source = codeByLanguage[language];
+    draftTimerRef.current = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(draftStorageKey(code, language), source);
+        setDraftSavedAt(
+          new Date().toLocaleTimeString('vi-VN', {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        );
+      } catch {
+        // Ignore quota/storage errors
+      }
+    }, 350);
+    return () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current);
+      }
+    };
+  }, [code, language, codeByLanguage]);
 
   useEffect(() => {
     return () => {
@@ -198,6 +274,12 @@ export function ProblemDetailPage() {
   }
 
   function handleResetStarter() {
+    try {
+      window.localStorage.removeItem(draftStorageKey(code, language));
+    } catch {
+      // Ignore storage errors
+    }
+    setDraftSavedAt(null);
     setCodeByLanguage((prev) => ({
       ...prev,
       [language]: STARTER_CODE[language],
@@ -220,6 +302,43 @@ export function ProblemDetailPage() {
       setCopyError('Trình duyệt không cho phép sao chép tự động. Vui lòng chọn và Ctrl+C.');
     }
   }
+
+  const handleRunCustomCode = useCallback(async () => {
+    setRunError(null);
+    setRunResult(null);
+    if (authStatus !== 'authenticated') {
+      setRunError('Vui lòng đăng nhập để chạy thử mã nguồn.');
+      return;
+    }
+    const source = codeByLanguage[language];
+    if (!source.trim()) {
+      setRunError('Mã nguồn không được để trống.');
+      return;
+    }
+    setRunningCode(true);
+    try {
+      const res = await runCustomCode({
+        language,
+        source_code: source,
+        custom_input: customInput,
+        time_limit_ms: problem?.time_limit_ms
+          ? Math.min(5000, Math.max(100, problem.time_limit_ms))
+          : 2000,
+        memory_limit_mb: problem?.memory_limit_mb
+          ? Math.min(512, Math.max(64, problem.memory_limit_mb))
+          : 256,
+      });
+      setRunResult(res);
+    } catch (error: unknown) {
+      setRunError(
+        error instanceof Error
+          ? error.message
+          : 'Không thể chạy thử mã nguồn. Vui lòng thử lại.',
+      );
+    } finally {
+      setRunningCode(false);
+    }
+  }, [authStatus, codeByLanguage, language, customInput, problem]);
 
   async function handleSubmit() {
     if (!problem) return;
@@ -264,7 +383,6 @@ export function ProblemDetailPage() {
         created_at: created.created_at,
       };
 
-      // Chuyển thẳng sang trang chi tiết kết quả chấm realtime
       navigate(`/submissions/${created.submission_id}`, {
         state: { initialSubmission },
       });
@@ -346,7 +464,6 @@ export function ProblemDetailPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 sm:px-6">
-      {/* Breadcrumb & contest indicator */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/problems" className="oj-link inline-flex items-center gap-1 font-medium">
@@ -380,9 +497,7 @@ export function ProblemDetailPage() {
         )}
       </div>
 
-      {/* Main 2-column OJ workspace */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
-        {/* Cột trái: Đề bài và thanh thông số */}
         <section className="oj-panel min-w-0 overflow-hidden">
           <div className="border-b border-[#dfe3ea] bg-white px-5 py-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -403,7 +518,6 @@ export function ProblemDetailPage() {
             </h1>
           </div>
 
-          {/* Info-float style stats strip */}
           <dl className="grid grid-cols-2 divide-x divide-y divide-[#dfe3ea] border-b border-[#dfe3ea] bg-[#f8fafc] text-xs sm:grid-cols-4 sm:divide-y-0">
             <div className="px-3.5 py-2.5">
               <dt className="text-[11px] uppercase tracking-wide text-slate-500">
@@ -573,7 +687,6 @@ export function ProblemDetailPage() {
           </div>
         </section>
 
-        {/* RIGHT: Code editor panel */}
         <section className="oj-panel flex min-w-0 flex-col overflow-hidden lg:sticky lg:top-16">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfe3ea] bg-[#f8fafc] px-3 py-2">
             <div className="flex items-center gap-2">
@@ -599,23 +712,41 @@ export function ProblemDetailPage() {
                 size="sm"
                 className="h-8 border-[#dfe3ea] bg-white px-2.5 text-xs"
                 onClick={handleResetStarter}
-                disabled={submitting}
+                disabled={submitting || runningCode}
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Đặt lại mẫu</span>
               </Button>
+              {draftSavedAt && (
+                <span className="hidden font-mono text-[11px] text-slate-500 xl:inline">
+                  Đã lưu nháp {draftSavedAt}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="hidden font-mono text-[11px] text-slate-500 xl:inline">
-                {editorMeta.fileName}
-              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 border-[#dfe3ea] bg-white px-2.5 text-xs"
+                disabled={submitting || runningCode}
+                onClick={() => void handleRunCustomCode()}
+              >
+                {runningCode ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{runningCode ? 'Đang chạy...' : 'Chạy thử'}</span>
+              </Button>
+
               <Button
                 type="button"
                 size="sm"
                 className="h-8 px-3.5 text-xs font-semibold"
                 onClick={() => void handleSubmit()}
-                disabled={submitting}
+                disabled={submitting || runningCode}
               >
                 {submitting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -665,6 +796,91 @@ export function ProblemDetailPage() {
               onMount={() => setEditorReady(true)}
               options={EDITOR_OPTIONS}
             />
+          </div>
+
+          {/* Khung Chạy thử với Custom Input (không lưu vào lịch sử nộp bài) */}
+          <div className="space-y-3 border-t border-[#dfe3ea] bg-slate-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Chạy thử với Custom Input
+              </span>
+              {problem.sample_test_cases.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() =>
+                    setCustomInput(problem.sample_test_cases[0]?.input_data ?? '')
+                  }
+                >
+                  Điền Ví dụ #1
+                </Button>
+              )}
+            </div>
+
+            <Textarea
+              rows={3}
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              placeholder="Nhập dữ liệu đầu vào để chạy thử (không lưu lịch sử nộp bài)..."
+              className="bg-white font-mono text-xs"
+            />
+
+            {runError && (
+              <Alert variant="destructive">
+                <AlertDescription className="text-xs">{runError}</AlertDescription>
+              </Alert>
+            )}
+
+            {runResult && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Badge variant={RUN_STATUS_META[runResult.status].variant}>
+                    {RUN_STATUS_META[runResult.status].label}
+                  </Badge>
+                  <div className="flex items-center gap-3 font-mono tabular-nums text-slate-600">
+                    <span>{runResult.execution_time_ms} ms</span>
+                    <span>
+                      {runResult.memory_kb >= 1024
+                        ? `${(runResult.memory_kb / 1024).toFixed(2)} MB`
+                        : `${runResult.memory_kb} KB`}
+                    </span>
+                  </div>
+                </div>
+
+                {runResult.compile_error && (
+                  <div>
+                    <div className="mb-1 font-mono text-[11px] font-semibold text-violet-700">
+                      Lỗi biên dịch
+                    </div>
+                    <pre className="max-h-32 overflow-auto rounded border border-violet-200 bg-violet-50/50 p-2 font-mono text-xs text-violet-950 whitespace-pre-wrap">
+                      {runResult.compile_error}
+                    </pre>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1 font-mono text-[11px] font-semibold text-slate-500">
+                    stdout
+                  </div>
+                  <pre className="max-h-32 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-900 whitespace-pre-wrap">
+                    {runResult.stdout || '(trống)'}
+                  </pre>
+                </div>
+
+                {runResult.stderr && (
+                  <div>
+                    <div className="mb-1 font-mono text-[11px] font-semibold text-rose-700">
+                      stderr
+                    </div>
+                    <pre className="max-h-32 overflow-auto rounded border border-rose-200 bg-rose-50/50 p-2 font-mono text-xs text-rose-900 whitespace-pre-wrap">
+                      {runResult.stderr}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#dfe3ea] bg-[#f8fafc] px-3 py-2 text-[11px] text-slate-500">

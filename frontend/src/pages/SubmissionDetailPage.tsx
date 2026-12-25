@@ -372,7 +372,7 @@ export function SubmissionDetailPage() {
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        {/* Cột chính: Tổng kết kết quả -> Chi tiết test case -> Mã nguồn */}
+        {/* Cột chính: Tổng kết kết quả -> Lỗi CE/RE (nếu có) -> Chi tiết test case -> Mã nguồn */}
         <div className="min-w-0 space-y-4">
           {/* 1. Verdict Summary Banner */}
           <section className="oj-panel overflow-hidden">
@@ -495,6 +495,41 @@ export function SubmissionDetailPage() {
               </div>
             </div>
           </section>
+
+          {/* 1b. Chi tiết lỗi biên dịch / thực thi (CE / RE) */}
+          {submission.compile_error && (
+            <section className="oj-panel overflow-hidden border-violet-200 bg-violet-50/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-200 bg-violet-50 px-4 py-2.5">
+                <h2 className="text-sm font-semibold text-violet-900">
+                  Chi tiết lỗi biên dịch / thực thi ({submission.verdict ?? submission.status})
+                </h2>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 border-violet-200 bg-white px-2.5 text-xs text-violet-900 hover:bg-violet-100"
+                  onClick={() => void handleCopy('compile-error', submission.compile_error ?? '')}
+                >
+                  {copiedKey === 'compile-error' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      <span className="text-emerald-700">Đã sao chép</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sao chép lỗi</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+              <div className="p-4">
+                <pre className="max-h-72 overflow-auto rounded-md border border-violet-200 bg-white p-3 font-mono text-xs leading-relaxed text-violet-950 whitespace-pre-wrap">
+                  <code>{submission.compile_error}</code>
+                </pre>
+              </div>
+            </section>
+          )}
 
           {/* 2. Bảng chi tiết kết quả từng test case */}
           <section className="oj-panel overflow-hidden">
@@ -643,172 +678,6 @@ export function SubmissionDetailPage() {
                       ))}
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-
-              {/* Chi tiết lỗi biên dịch / thực thi (CE / RE) */}
-              {submission.compile_error && (
-                <Card className="border-violet-200 bg-violet-50/40">
-                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-violet-200 py-3">
-                    <CardTitle className="text-base font-semibold text-violet-900">
-                      Chi tiết lỗi biên dịch / thực thi ({submission.verdict ?? submission.status})
-                    </CardTitle>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        navigator.clipboard
-                          .writeText(submission.compile_error ?? '')
-                          .catch(() => setCopyError('Không thể sao chép nội dung lỗi.'));
-                      }}
-                    >
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Sao chép lỗi</span>
-                    </Button>
-                  </CardHeader>
-                  <CardContent className="p-4">
-                    <pre className="max-h-72 overflow-auto rounded-md border border-violet-200 bg-white p-3 font-mono text-xs leading-relaxed text-violet-950 whitespace-pre-wrap">
-                      <code>{submission.compile_error}</code>
-                    </pre>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Mã nguồn đã nộp */}
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-slate-200 py-3">
-                  <CardTitle className="text-base font-semibold text-slate-900">
-                    Mã nguồn đã nộp
-                  </CardTitle>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleCopySource()}
-                  >
-                    {copiedCode ? (
-                      <>
-                        <Check
-                          className="h-3.5 w-3.5 text-emerald-600"
-                          aria-hidden="true"
-                        />
-                        <span>Đã sao chép</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Sao chép mã nguồn</span>
-                      </>
-                    )}
-                  </Button>
-                </CardHeader>
-                <CardContent className="space-y-3 p-4">
-                  {copyError && (
-                    <Alert variant="destructive">
-                      <AlertDescription>{copyError}</AlertDescription>
-                    </Alert>
-                  )}
-                  <pre className="max-h-[480px] overflow-auto rounded-md border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-900">
-                    <code>{submission.source_code}</code>
-                  </pre>
-                </CardContent>
-              </Card>
-
-              {/* Chi tiết từng test case */}
-              <Card>
-                <CardHeader className="border-b border-slate-200 py-3">
-                  <CardTitle className="text-base font-semibold text-slate-900">
-                    Chi tiết kết quả từng test case ({testResults.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4 pt-4">
-                  {testResults.length === 0 ? (
-                    <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
-                      Chưa có kết quả chi tiết từng test case cho bài nộp này.
-                    </p>
-                  ) : (
-                    <>
-                      <div className="overflow-hidden rounded-md border border-slate-200">
-                        <Table>
-                          <TableHeader>
-                            <TableRow className="hover:bg-slate-50">
-                              <TableHead className="w-24">Test case</TableHead>
-                              <TableHead className="w-24">Loại</TableHead>
-                              <TableHead className="w-40">Kết quả</TableHead>
-                              <TableHead className="w-32 text-right">
-                                Thời gian
-                              </TableHead>
-                              <TableHead className="w-32 text-right">
-                                Bộ nhớ
-                              </TableHead>
-                              <TableHead>Dữ liệu đầu vào / đầu ra</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {testResults.map((tc) => (
-                              <TableRow key={tc.id}>
-                                <TableCell className="font-mono text-xs font-semibold tabular-nums text-slate-700">
-                                  #{tc.order_index}
-                                </TableCell>
-                                <TableCell>
-                                  {tc.is_sample ? (
-                                    <Badge variant="default">Mẫu</Badge>
-                                  ) : (
-                                    <Badge variant="secondary">Ẩn</Badge>
-                                  )}
-                                </TableCell>
-                                <TableCell>
-                                  <Badge
-                                    variant={getTestCaseStatusVariant(tc.status)}
-                                    className="gap-1"
-                                  >
-                                    {tc.passed ? (
-                                      <CheckCircle2
-                                        className="h-3 w-3"
-                                        aria-hidden="true"
-                                      />
-                                    ) : (
-                                      <XCircle
-                                        className="h-3 w-3"
-                                        aria-hidden="true"
-                                      />
-                                    )}
-                                    {tc.passed ? 'Pass' : 'Fail'} · {tc.status}
-                                  </Badge>
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs tabular-nums text-slate-600">
-                                  {tc.execution_time_ms !== null
-                                    ? `${tc.execution_time_ms} ms`
-                                    : '—'}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs tabular-nums text-slate-600">
-                                  {tc.memory_kb !== null
-                                    ? tc.memory_kb >= 1024
-                                      ? `${(tc.memory_kb / 1024).toFixed(2)} MB`
-                                      : `${tc.memory_kb} KB`
-                                    : '—'}
-                                </TableCell>
-                                <TableCell className="text-xs text-slate-600">
-                                  {tc.is_sample ? (
-                                    <span className="text-slate-700">
-                                      Xem chi tiết bên dưới
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1.5 text-slate-500">
-                                      <Lock
-                                        className="h-3.5 w-3.5"
-                                        aria-hidden="true"
-                                      />
-                                      Đã ẩn với test case ẩn
-                                    </span>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
                 ))}
               </div>
             )}

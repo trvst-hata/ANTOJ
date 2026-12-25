@@ -13,6 +13,24 @@ export type SortOrder = 'asc' | 'desc';
 export type SupportedLanguage = 'cpp' | 'python';
 export type SubmissionStatus = 'Pending' | 'Judging' | 'Completed' | 'Failed';
 export type JudgeVerdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
+export type RunCodeStatus = 'OK' | 'CE' | 'RE' | 'TLE' | 'MLE' | 'FAILED';
+
+export interface RunCodePayload {
+  language: SupportedLanguage;
+  source_code: string;
+  custom_input: string;
+  time_limit_ms?: number;
+  memory_limit_mb?: number;
+}
+
+export interface RunCodeResult {
+  status: RunCodeStatus;
+  stdout: string;
+  stderr: string;
+  compile_error?: string | null;
+  execution_time_ms: number;
+  memory_kb: number;
+}
 
 export interface ProblemSummary {
   id: number;

@@ -14,6 +14,7 @@ import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
+import { SystemStatusPage } from './pages/SystemStatusPage';
 
 function AppRoutes() {
   const { status } = useAuth();
@@ -61,6 +62,7 @@ function AppRoutes() {
       <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
+      <Route path="/status" element={<SystemStatusPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
       <Route

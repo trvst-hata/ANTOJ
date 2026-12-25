@@ -10,6 +10,7 @@ export function TopBar() {
 
   const isProblemsActive = location.pathname.startsWith('/problems');
   const isContestsActive = location.pathname.startsWith('/contests');
+  const isStatusActive = location.pathname.startsWith('/status');
   const isSubmissionsActive = location.pathname.startsWith('/submissions');
   const isAdminProblemsActive = location.pathname.startsWith('/admin/problems');
   const isAdminUsersActive = location.pathname.startsWith('/admin/users');
@@ -52,6 +53,10 @@ export function TopBar() {
 
             <Link to="/contests" className={navLinkClass(isContestsActive)}>
               Kỳ thi
+            </Link>
+
+            <Link to="/status" className={navLinkClass(isStatusActive)}>
+              Trạng thái
             </Link>
 
             {status === 'authenticated' && (

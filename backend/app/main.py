@@ -14,6 +14,7 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.contests import router as contests_router
 from app.api.routes.problems import router as problems_router
 from app.api.routes.submissions import get_redis, router as submissions_router
+from app.api.routes.system import router as system_router
 from app.core.config import get_settings
 from app.db.session import get_db
 
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(problems_router)
     app.include_router(contests_router)
     app.include_router(submissions_router)
+    app.include_router(system_router)
     app.include_router(admin_router)
     return app
 

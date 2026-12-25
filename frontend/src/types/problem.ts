@@ -10,7 +10,7 @@ export type ProblemSortBy =
   | 'ac_rate'
   | 'accepted_count';
 export type SortOrder = 'asc' | 'desc';
-export type SupportedLanguage = 'cpp' | 'python';
+export type SupportedLanguage = 'c' | 'cpp' | 'python' | 'java' | 'javascript';
 export type SubmissionStatus = 'Pending' | 'Judging' | 'Completed' | 'Failed';
 export type JudgeVerdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
 export type RunCodeStatus = 'OK' | 'CE' | 'RE' | 'TLE' | 'MLE' | 'FAILED';
@@ -30,6 +30,26 @@ export interface RunCodeResult {
   compile_error?: string | null;
   execution_time_ms: number;
   memory_kb: number;
+}
+
+export interface CompilerInfo {
+  id: SupportedLanguage;
+  label: string;
+  compiler: string;
+  file_extension: string;
+}
+
+export interface SystemStatusResponse {
+  status: string;
+  database: string;
+  redis: string;
+  worker_online: boolean;
+  worker_last_seen: string | null;
+  worker_hostname: string | null;
+  sandbox_image: string;
+  queue_length: number;
+  submissions_24h: number;
+  supported_languages: CompilerInfo[];
 }
 
 export interface ProblemSummary {

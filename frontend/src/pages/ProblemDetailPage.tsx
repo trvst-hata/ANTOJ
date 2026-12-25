@@ -65,6 +65,16 @@ const RUN_STATUS_META: Record<
 };
 
 const STARTER_CODE: Record<SupportedLanguage, string> = {
+  c: `#include <stdio.h>
+
+int main(void) {
+    long long a, b;
+    if (scanf("%lld %lld", &a, &b) == 2) {
+        printf("%lld\\n", a + b);
+    }
+    return 0;
+}
+`,
   cpp: `#include <iostream>
 using namespace std;
 
@@ -92,14 +102,38 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 `,
+  java: `import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (sc.hasNextLong()) {
+            long a = sc.nextLong();
+            long b = sc.nextLong();
+            System.out.println(a + b);
+        }
+    }
+}
+`,
+  javascript: `const fs = require('fs');
+const data = fs.readFileSync(0, 'utf8').trim().split(/\\s+/);
+if (data.length >= 2) {
+  const a = BigInt(data[0]);
+  const b = BigInt(data[1]);
+  console.log((a + b).toString());
+}
+`,
 };
 
 const LANGUAGE_EDITOR_META: Record<
   SupportedLanguage,
   { monacoLanguage: string; fileName: string }
 > = {
+  c: { monacoLanguage: 'c', fileName: 'main.c' },
   cpp: { monacoLanguage: 'cpp', fileName: 'solution.cpp' },
   python: { monacoLanguage: 'python', fileName: 'solution.py' },
+  java: { monacoLanguage: 'java', fileName: 'Main.java' },
+  javascript: { monacoLanguage: 'javascript', fileName: 'solution.js' },
 };
 
 const EDITOR_OPTIONS = {
@@ -121,6 +155,16 @@ const DIFFICULTY_META: Record<
   HARD: { label: 'Khó', variant: 'destructive' },
 };
 
+function loadAllDrafts(problemCode: string): Record<SupportedLanguage, string> {
+  return {
+    c: loadDraftOrStarter(problemCode, 'c'),
+    cpp: loadDraftOrStarter(problemCode, 'cpp'),
+    python: loadDraftOrStarter(problemCode, 'python'),
+    java: loadDraftOrStarter(problemCode, 'java'),
+    javascript: loadDraftOrStarter(problemCode, 'javascript'),
+  };
+}
+
 export function ProblemDetailPage() {
   const { code = 'APLUSB' } = useParams<{ code: string }>();
   const navigate = useNavigate();
@@ -141,10 +185,7 @@ export function ProblemDetailPage() {
   const [language, setLanguage] = useState<SupportedLanguage>('cpp');
   const [codeByLanguage, setCodeByLanguage] = useState<
     Record<SupportedLanguage, string>
-  >(() => ({
-    cpp: loadDraftOrStarter(code, 'cpp'),
-    python: loadDraftOrStarter(code, 'python'),
-  }));
+  >(() => loadAllDrafts(code));
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [editorReady, setEditorReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -163,10 +204,7 @@ export function ProblemDetailPage() {
 
   // Reload drafts when navigating to a different problem
   useEffect(() => {
-    setCodeByLanguage({
-      cpp: loadDraftOrStarter(code, 'cpp'),
-      python: loadDraftOrStarter(code, 'python'),
-    });
+    setCodeByLanguage(loadAllDrafts(code));
     setDraftSavedAt(null);
     setRunResult(null);
     setRunError(null);
@@ -596,7 +634,7 @@ export function ProblemDetailPage() {
                   Ví dụ mẫu ({problem.sample_test_cases.length})
                 </h2>
                 <span className="font-mono text-[11px] text-slate-500">
-                  C++ · Python
+                  C · C++ · Python · Java · JS
                 </span>
               </div>
 
@@ -690,19 +728,27 @@ export function ProblemDetailPage() {
         <section className="oj-panel flex min-w-0 flex-col overflow-hidden lg:sticky lg:top-16">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dfe3ea] bg-[#f8fafc] px-3 py-2">
             <div className="flex items-center gap-2">
-              <div className="w-36">
+              <div className="w-40">
                 <Select
                   value={language}
                   onValueChange={(value) =>
                     handleLanguageChange(value as SupportedLanguage)
                   }
                 >
-                  <SelectTrigger className="h-8 bg-white text-xs">
+                  <SelectTrigger
+                    aria-label="Chọn ngôn ngữ lập trình"
+                    className="h-8 bg-white text-xs"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cpp">{LANGUAGE_LABEL.cpp}</SelectItem>
-                    <SelectItem value="python">{LANGUAGE_LABEL.python}</SelectItem>
+                    <SelectItem value="c">{LANGUAGE_LABEL.c ?? 'C (GCC)'}</SelectItem>
+                    <SelectItem value="cpp">{LANGUAGE_LABEL.cpp ?? 'C++ (G++)'}</SelectItem>
+                    <SelectItem value="python">{LANGUAGE_LABEL.python ?? 'Python 3'}</SelectItem>
+                    <SelectItem value="java">{LANGUAGE_LABEL.java ?? 'Java (OpenJDK)'}</SelectItem>
+                    <SelectItem value="javascript">
+                      {LANGUAGE_LABEL.javascript ?? 'JavaScript (Node.js)'}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -788,6 +834,7 @@ export function ProblemDetailPage() {
             )}
             <Editor
               height="100%"
+              path={`file:///${encodeURIComponent(problem.code)}/${editorMeta.fileName}`}
               language={editorMeta.monacoLanguage}
               theme="antoj-light"
               value={codeByLanguage[language]}

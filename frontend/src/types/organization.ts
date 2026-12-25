@@ -218,6 +218,7 @@ export interface OrgContestCreatePayload {
   description?: string | null;
   start_time: string;
   end_time: string;
+  is_rated?: boolean;
   problem_codes?: string[];
 }
 

@@ -14,6 +14,7 @@ from app.models.organization import (
 )
 from app.models.password_reset_token import PasswordResetToken
 from app.models.problem import Problem
+from app.models.rating import RatingHistory
 from app.models.submission import Submission
 from app.models.submission_result import SubmissionResult
 from app.models.tag import Tag, problem_tags
@@ -25,6 +26,7 @@ __all__ = [
     "PasswordResetToken",
     "Problem",
     "ProblemComment",
+    "RatingHistory",
     "Tag",
     "problem_tags",
     "Contest",

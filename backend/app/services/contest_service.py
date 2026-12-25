@@ -140,6 +140,12 @@ def _build_contest_summary(
         org_name=org_name,
         org_code=org_code,
         can_manage=can_manage,
+        is_rated=bool(contest.is_rated),
+        rating_calculated_at=(
+            as_utc_aware(contest.rating_calculated_at)
+            if contest.rating_calculated_at is not None
+            else None
+        ),
         created_by=contest.created_by,
         created_at=as_utc_aware(contest.created_at),
     )
@@ -373,6 +379,7 @@ def create_contest(
         description=payload.description.strip() if payload.description else None,
         start_time=start_utc,
         end_time=end_utc,
+        is_rated=payload.is_rated,
         created_by=current_user.id,
     )
     db.add(contest)
@@ -425,6 +432,8 @@ def update_contest(
         )
     contest.start_time = new_start
     contest.end_time = new_end
+    if "is_rated" in updates and updates["is_rated"] is not None:
+        contest.is_rated = bool(updates["is_rated"])
 
     db.commit()
     db.refresh(contest)

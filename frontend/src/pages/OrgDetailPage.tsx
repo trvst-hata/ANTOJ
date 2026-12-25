@@ -154,6 +154,7 @@ export function OrgDetailPage() {
   const [contestDesc, setContestDesc] = useState('');
   const [contestStart, setContestStart] = useState(() => defaultDateTimeLocal(0));
   const [contestEnd, setContestEnd] = useState(() => defaultDateTimeLocal(2));
+  const [contestIsRated, setContestIsRated] = useState(false);
   const [contestCodesInput, setContestCodesInput] = useState('');
   const [creatingContest, setCreatingContest] = useState(false);
 
@@ -359,10 +360,12 @@ export function OrgDetailPage() {
         description: contestDesc.trim() || null,
         start_time: new Date(contestStart).toISOString(),
         end_time: new Date(contestEnd).toISOString(),
+        is_rated: contestIsRated,
         problem_codes: codes,
       });
       setContestTitle('');
       setContestDesc('');
+      setContestIsRated(false);
       setContestCodesInput('');
       setShowContestForm(false);
       setNotice(`Đã tạo kỳ thi nội bộ "${created.title}".`);
@@ -1277,6 +1280,15 @@ export function OrgDetailPage() {
                       <input type="datetime-local" required value={contestEnd} onChange={(e) => setContestEnd(e.target.value)} className="h-9 w-full rounded-md border border-[#dfe3ea] px-3 text-sm" />
                     </div>
                   </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={contestIsRated}
+                      onChange={(e) => setContestIsRated(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#0f766e]"
+                    />
+                    <span>Tính điểm Rating (Rated)</span>
+                  </label>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-700">
                       Mã bài tập (phân tách bởi dấu phẩy, tùy chọn)
@@ -1320,6 +1332,15 @@ export function OrgDetailPage() {
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>{badge.label}</span>
+                            {c.is_rated ? (
+                              <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                                Rated
+                              </span>
+                            ) : (
+                              <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                Unrated
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                               <Clock className="h-3 w-3" /> {c.duration_minutes} phút
                             </span>

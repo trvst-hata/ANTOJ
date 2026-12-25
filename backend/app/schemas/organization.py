@@ -291,6 +291,7 @@ class OrgContestCreateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     start_time: datetime
     end_time: datetime
+    is_rated: bool = False
     problem_codes: list[str] = Field(default_factory=list)
 
     @field_validator("title")

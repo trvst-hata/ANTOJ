@@ -23,6 +23,11 @@ engine = create_db_engine()
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
 
 
+def get_session_factory() -> sessionmaker[Session]:
+    """Return the configured SQLAlchemy sessionmaker for short-lived sessions."""
+    return SessionLocal
+
+
 def get_db() -> Generator[Session, None, None]:
     """Yield a SQLAlchemy session and guarantee cleanup after the request."""
     db = SessionLocal()

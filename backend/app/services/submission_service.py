@@ -1,13 +1,17 @@
-"""Submission persistence and judge-queue orchestration."""
+"""Submission persistence, judge-queue orchestration, and real-time SSE streaming."""
 
+import asyncio
+from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 import math
+import time
+from typing import Any
 
 from fastapi import HTTPException, status
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.security import is_admin_role
@@ -25,7 +29,11 @@ from app.schemas.submission import (
     SubmissionSummaryResponse,
     SubmissionTestResultResponse,
 )
-from app.services.queue_service import JudgeQueueProducer
+from app.services.queue_service import (
+    JudgeQueueProducer,
+    publish_submission_event,
+    submission_events_channel,
+)
 
 
 def create_submission(
@@ -91,6 +99,8 @@ def create_submission(
             detail="Failed to enqueue submission to judge queue.",
         ) from exc
 
+    _publish_initial_pending(redis_client, submission)
+
     return SubmissionCreateResponse(
         submission_id=submission.id,
         user_id=submission.user_id,
@@ -100,6 +110,17 @@ def create_submission(
         verdict=submission.verdict,  # type: ignore[arg-type]
         created_at=submission.created_at,
         queue_name=producer.queue_key,
+    )
+
+
+def _publish_initial_pending(redis_client: Redis, submission: Submission) -> None:
+    publish_submission_event(
+        redis_client,
+        {
+            "submission_id": submission.id,
+            "status": submission.status,
+            "verdict": submission.verdict,
+        },
     )
 
 
@@ -190,7 +211,7 @@ def list_my_submissions(
 def get_submission_detail(
     db: Session,
     submission_id: int,
-    current_user: User,
+    current_user: User | None = None,
 ) -> SubmissionDetailResponse:
     """Fetch a submission record and its per-test-case results with ownership enforcement."""
     submission = db.get(Submission, submission_id)
@@ -200,7 +221,11 @@ def get_submission_detail(
             detail=f"Submission {submission_id} not found.",
         )
 
-    if submission.user_id != current_user.id and not is_admin_role(current_user.role):
+    if (
+        current_user is not None
+        and submission.user_id != current_user.id
+        and not is_admin_role(current_user.role)
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Bạn không có quyền xem bài nộp này.",
@@ -267,3 +292,109 @@ def get_submission_detail(
         test_results=test_results,
         created_at=submission.created_at,
     )
+
+
+def is_terminal_submission_status(submission_status: str, verdict: str | None) -> bool:
+    """Return True once judging has reached a final Completed/Failed state or produced a verdict."""
+    if verdict is not None:
+        return True
+    return submission_status.strip().lower() in {"completed", "failed"}
+
+
+def format_sse_event(event: str, data: str) -> str:
+    """Serialize a Server-Sent Events frame."""
+    return f"event: {event}\ndata: {data}\n\n"
+
+
+def _submission_snapshot_key(
+    detail: SubmissionDetailResponse,
+) -> tuple[str, str | None, int | None, int | None]:
+    return (
+        detail.status,
+        detail.verdict,
+        detail.execution_time_ms,
+        detail.memory_kb,
+    )
+
+
+async def stream_submission_events(
+    *,
+    submission_id: int,
+    initial_detail: SubmissionDetailResponse,
+    session_factory: sessionmaker[Session],
+    redis_client: Redis,
+    poll_interval_s: float = 0.5,
+    max_wait_s: float = 90.0,
+    heartbeat_interval_s: float = 10.0,
+) -> AsyncGenerator[str, None]:
+    """Stream real-time submission status updates over SSE backed by Redis Pub/Sub and DB sync."""
+    last_detail = initial_detail
+    last_key = _submission_snapshot_key(initial_detail)
+    yield format_sse_event("status", initial_detail.model_dump_json())
+
+    if is_terminal_submission_status(initial_detail.status, initial_detail.verdict):
+        yield format_sse_event("done", initial_detail.model_dump_json())
+        return
+
+    pubsub: Any = None
+    channel = submission_events_channel(submission_id)
+    if hasattr(redis_client, "pubsub"):
+        try:
+            pubsub = redis_client.pubsub(ignore_subscribe_messages=True)
+            await asyncio.to_thread(pubsub.subscribe, channel)
+        except RedisError:
+            pubsub = None
+
+    deadline = time.monotonic() + max_wait_s
+    last_heartbeat = time.monotonic()
+
+    try:
+        while time.monotonic() < deadline:
+            if pubsub is not None:
+                try:
+                    await asyncio.to_thread(
+                        pubsub.get_message,
+                        True,
+                        poll_interval_s,
+                    )
+                except RedisError:
+                    pubsub = None
+                    await asyncio.sleep(poll_interval_s)
+            else:
+                await asyncio.sleep(poll_interval_s)
+
+            def _read_current() -> SubmissionDetailResponse | None:
+                with session_factory() as db:
+                    try:
+                        return get_submission_detail(db=db, submission_id=submission_id)
+                    except HTTPException:
+                        return None
+
+            current = await asyncio.to_thread(_read_current)
+            if current is None:
+                yield format_sse_event("error", '{"detail": "Submission not found."}')
+                return
+
+            current_key = _submission_snapshot_key(current)
+            if current_key != last_key:
+                last_detail = current
+                last_key = current_key
+                yield format_sse_event("status", current.model_dump_json())
+                if is_terminal_submission_status(current.status, current.verdict):
+                    yield format_sse_event("done", current.model_dump_json())
+                    return
+            elif time.monotonic() - last_heartbeat >= heartbeat_interval_s:
+                last_heartbeat = time.monotonic()
+                yield ": keepalive\n\n"
+
+        yield format_sse_event("timeout", last_detail.model_dump_json())
+    finally:
+        if pubsub is not None:
+            try:
+                await asyncio.to_thread(pubsub.unsubscribe, channel)
+            except Exception:
+                pass
+            try:
+                await asyncio.to_thread(pubsub.close)
+            except Exception:
+                pass

@@ -1,6 +1,16 @@
 """SQLAlchemy ORM models."""
 
 from app.models.contest import Contest, ContestProblem, ContestRegistration
+from app.models.organization import (
+    Course,
+    CourseLesson,
+    Organization,
+    OrganizationMember,
+    OrgSetterRequest,
+    Quiz,
+    QuizAttempt,
+    QuizQuestion,
+)
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.submission_result import SubmissionResult
@@ -16,6 +26,14 @@ __all__ = [
     "Contest",
     "ContestProblem",
     "ContestRegistration",
+    "Organization",
+    "OrganizationMember",
+    "OrgSetterRequest",
+    "Course",
+    "CourseLesson",
+    "Quiz",
+    "QuizQuestion",
+    "QuizAttempt",
     "Submission",
     "SubmissionResult",
     "TestCase",

@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.api.routes.admin import router as admin_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.contests import router as contests_router
+from app.api.routes.learning import router as learning_router
+from app.api.routes.organizations import router as organizations_router
 from app.api.routes.problems import router as problems_router
 from app.api.routes.plagiarism import router as plagiarism_router
 from app.api.routes.submissions import get_redis, router as submissions_router
@@ -70,6 +72,8 @@ def create_app() -> FastAPI:
     app.include_router(problems_router)
     app.include_router(tags_router)
     app.include_router(contests_router)
+    app.include_router(organizations_router)
+    app.include_router(learning_router)
     app.include_router(submissions_router)
     app.include_router(system_router)
     app.include_router(admin_router)

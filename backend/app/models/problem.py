@@ -32,6 +32,9 @@ class Problem(Base):
         Boolean, nullable=False, default=True, server_default=text("1")
     )
     contest_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    org_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("Organizations.id", ondelete="SET NULL"), nullable=True
+    )
     created_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("Users.id"), nullable=True
     )

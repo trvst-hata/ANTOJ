@@ -18,6 +18,9 @@ class Contest(Base):
     description: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
     start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     end_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    org_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("Organizations.id", ondelete="SET NULL"), nullable=True
+    )
     created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("Users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()

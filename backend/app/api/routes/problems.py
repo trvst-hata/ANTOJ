@@ -35,6 +35,7 @@ from app.schemas.problem import (
 )
 from app.schemas.submission import TopSubmissionItem
 from app.services.problem_service import (
+    can_access_problem,
     get_problem_detail,
     list_manageable_problems,
     list_public_problems,
@@ -589,7 +590,7 @@ def get_top_submissions(
         )
 
     is_privileged = bool(current_user is not None and is_admin_role(current_user.role))
-    if not problem or (not problem.is_public and not is_privileged):
+    if not problem or not can_access_problem(db, problem, current_user):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy đề bài.",

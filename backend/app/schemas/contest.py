@@ -64,6 +64,10 @@ class ContestSummaryResponse(BaseModel):
     participant_count: int = 0
     problem_count: int = 0
     is_registered: bool = False
+    org_id: int | None = None
+    org_name: str | None = None
+    org_code: str | None = None
+    can_manage: bool = False
     created_by: int | None = None
     created_at: datetime
 

@@ -1,3 +1,4 @@
+import ProblemSubmissionsTabs from "@/components/ProblemSubmissionsTabs";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import {
@@ -938,7 +939,7 @@ export function ProblemDetailPage() {
               <Link to="/login" className="oj-link font-medium">
                 Đăng nhập để nộp bài
               </Link>
-            )}
+            )}<ProblemSubmissionsTabs problemId={problem.id} problemRef={problem.code} />
           </div>
         </section>
       </div>

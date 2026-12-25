@@ -525,3 +525,67 @@ def delete_testcase_endpoint(
     db.delete(tc)
     _commit_or_409(db, f"Không thể xóa Test Case id={testcase_id} do xung đột dữ liệu.")
     return {"message": f"Đã xóa Test Case id={testcase_id}."}
+from typing import List, Optional
+from fastapi import Depends, HTTPException, Query
+from sqlalchemy import case
+from sqlalchemy.orm import Session
+
+# Kiểm tra lại đường dẫn import đúng theo project của bạn:
+from app.models.submission import Submission
+from app.models.user import User
+from app.schemas.submission import SubmissionListItem@router.get("/{ref}/top-submissions", response_model=List[SubmissionListItem])
+def get_top_submissions(
+    ref: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    # Nếu repo có hàm lấy user không bắt buộc (cho khách xem) thì thay vào đây
+    current_user: Optional[User] = Depends(get_current_user),
+):
+    # Thay bằng hàm tìm bài theo {ref} đang có sẵn trong file problems.py
+    problem = get_problem_by_ref(db, ref)
+    if not problem:
+        raise HTTPException(status_code=404, detail="Không tìm thấy đề bài")
+
+    rows = (
+        db.query(Submission, User)
+        .join(User, Submission.user_id == User.id)
+        .filter(
+            Submission.problem_id == problem.id,
+            Submission.verdict == "AC",  # chỉ lấy bài AC
+        )
+        .order_by(
+            # Đẩy NULL xuống cuối (cách viết an toàn cho SQL Server)
+            case((Submission.execution_time_ms.is_(None), 1), else_=0),
+            Submission.execution_time_ms.asc(),
+            case((Submission.memory_kb.is_(None), 1), else_=0),  # đổi nếu cột bộ nhớ tên khác
+            Submission.memory_kb.asc(),
+            Submission.created_at.asc(),
+        )
+        .limit(limit)
+        .all()
+    )
+
+    is_privileged = False
+    if current_user is not None:
+        role_val = getattr(current_user.role, "value", current_user.role)
+        is_privileged = str(role_val).lower() in {"admin", "setter"}
+
+    return [
+        SubmissionListItem(
+            id=sub.id,
+            problem_id=problem.id,
+            problem_code=problem.code,       # đổi nếu cột mã bài tên khác (vd: problem.slug)
+            problem_title=problem.title,     # xóa dòng này nếu schema không có problem_title
+            username=user.username,
+            language=sub.language,
+            verdict=sub.verdict,
+            execution_time_ms=sub.execution_time_ms,
+            memory_kb=sub.memory_kb,         # đổi nếu cột bộ nhớ tên khác
+            created_at=sub.created_at,
+            can_view_code=(
+                current_user is not None
+                and (sub.user_id == current_user.id or is_privileged)
+            ),
+        )
+        for sub, user in rows
+    ]

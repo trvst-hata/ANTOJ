@@ -113,7 +113,7 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="flex min-h-svh flex-col bg-white text-slate-900">
+        <div className="flex min-h-svh flex-col bg-[#f5f6f8] text-slate-900">
           <TopBar />
           <AppRoutes />
         </div>

@@ -469,13 +469,13 @@ export function AdminProblemsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-5 sm:px-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             Quản lý ngân hàng đề bài
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-0.5 text-xs text-slate-500">
             Tạo/sửa đề bài (bao gồm bản nháp ẩn), tải lên bộ Test Case (.in/.out/.zip) và bật/tắt Test mẫu.
           </p>
         </div>
@@ -741,13 +741,13 @@ export function AdminProblemsPage() {
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[110px]">Mã bài</TableHead>
-                  <TableHead>Tiêu đề</TableHead>
-                  <TableHead className="w-[110px]">Độ khó</TableHead>
-                  <TableHead className="w-[120px]">Hiển thị</TableHead>
-                  <TableHead className="w-[150px]">Test Case</TableHead>
-                  <TableHead className="w-[260px] text-right">Thao tác</TableHead>
+                <TableRow className="bg-[#f8fafc] hover:bg-[#f8fafc]">
+                  <TableHead className="w-[110px] px-3 py-2 text-xs">Mã bài</TableHead>
+                  <TableHead className="px-3 py-2 text-xs">Tiêu đề</TableHead>
+                  <TableHead className="w-[110px] px-3 py-2 text-xs">Độ khó</TableHead>
+                  <TableHead className="w-[130px] px-3 py-2 text-xs">Hiển thị</TableHead>
+                  <TableHead className="w-[150px] px-3 py-2 text-xs">Test Case</TableHead>
+                  <TableHead className="w-[270px] px-3 py-2 text-right text-xs">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -773,36 +773,43 @@ export function AdminProblemsPage() {
                     return (
                       <TableRow
                         key={item.id}
-                        className={isSelected ? 'bg-[#1fa6a0]/5' : undefined}
+                        className={isSelected ? 'bg-[#1fa6a0]/5' : 'even:bg-slate-50/40'}
                       >
-                        <TableCell className="font-mono text-xs font-semibold text-slate-700">
+                        <TableCell className="whitespace-nowrap px-3 py-2.5 font-mono text-xs font-semibold text-slate-700">
                           {item.code}
                         </TableCell>
-                        <TableCell className="font-medium text-slate-900">
-                          {item.title}
+                        <TableCell className="px-3 py-2.5 font-medium text-slate-900">
+                          <Link
+                            to={`/problems/${encodeURIComponent(item.code)}`}
+                            className="oj-link"
+                          >
+                            {item.title}
+                          </Link>
                         </TableCell>
-                        <TableCell>
-                          <Badge variant={diffMeta.variant}>{diffMeta.label}</Badge>
+                        <TableCell className="whitespace-nowrap px-3 py-2.5">
+                          <Badge variant={diffMeta.variant} className="whitespace-nowrap">
+                            {diffMeta.label}
+                          </Badge>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap px-3 py-2.5">
                           {item.is_public ? (
-                            <Badge variant="success">
-                              <Eye className="mr-1 h-3 w-3" aria-hidden="true" />
+                            <Badge variant="success" className="whitespace-nowrap">
+                              <Eye className="mr-1 h-3 w-3 shrink-0" aria-hidden="true" />
                               Công khai
                             </Badge>
                           ) : (
-                            <Badge variant="secondary">
-                              <EyeOff className="mr-1 h-3 w-3" aria-hidden="true" />
+                            <Badge variant="secondary" className="whitespace-nowrap">
+                              <EyeOff className="mr-1 h-3 w-3 shrink-0" aria-hidden="true" />
                               Bản nháp
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
+                        <TableCell className="whitespace-nowrap px-3 py-2.5">
+                          <Badge variant="outline" className="whitespace-nowrap font-mono tabular-nums">
                             {item.test_case_count} test / {item.sample_count} mẫu
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="whitespace-nowrap px-3 py-2.5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <Button
                               type="button"

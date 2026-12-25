@@ -4,11 +4,12 @@ import math
 
 from fastapi import HTTPException, status
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import is_admin_role
 from app.models.problem import Problem
 from app.models.submission import Submission
+from app.models.tag import Tag
 from app.models.test_case import TestCase
 from app.models.user import User
 from app.schemas.problem import (
@@ -20,6 +21,7 @@ from app.schemas.problem import (
     SampleTestCaseResponse,
     UserProblemStatus,
 )
+from app.schemas.tag import TagResponse
 
 DIFFICULTY_RANK = {"EASY": 1, "MEDIUM": 2, "HARD": 3}
 
@@ -96,13 +98,14 @@ def list_public_problems(
     search: str | None = None,
     difficulty: str | None = None,
     status_filter: str | None = None,
+    tags: list[str] | None = None,
     sort_by: str = "id",
     sort_order: str = "asc",
     page: int = 1,
     page_size: int = 20,
     current_user: User | None = None,
 ) -> ProblemListResponse:
-    """Return paginated public problems with stats, personal AC status, and sorting."""
+    """Return paginated public problems with stats, personal AC status, tags, and sorting."""
     filters = [Problem.is_public == True]
 
     if search:
@@ -121,7 +124,18 @@ def list_public_problems(
         if normalized_diff:
             filters.append(func.upper(Problem.difficulty) == normalized_diff)
 
-    rows = db.scalars(select(Problem).where(*filters).order_by(Problem.id.asc())).all()
+    stmt = select(Problem).options(selectinload(Problem.tags)).where(*filters)
+
+    if tags:
+        normalized_slugs = [slug.strip().lower() for slug in tags if slug.strip()]
+        if normalized_slugs:
+            stmt = (
+                stmt.join(Problem.tags)
+                .where(func.lower(Tag.slug).in_(normalized_slugs))
+                .distinct()
+            )
+
+    rows = db.scalars(stmt.order_by(Problem.id.asc())).all()
     problem_ids = [row.id for row in rows]
     stats_map, user_status_map = _compute_problem_stats(db, problem_ids, current_user)
 
@@ -146,6 +160,7 @@ def list_public_problems(
                 submission_count=submission_count,
                 acceptance_rate=acceptance_rate,
                 user_status=u_status,
+                tags=[TagResponse.model_validate(t) for t in row.tags],
             )
         )
 
@@ -212,11 +227,12 @@ def get_problem_detail(
             detail="Problem not found.",
         )
 
+    base_stmt = select(Problem).options(selectinload(Problem.tags))
     if cleaned_ref.isdigit():
-        problem = db.scalar(select(Problem).where(Problem.id == int(cleaned_ref)))
+        problem = db.scalar(base_stmt.where(Problem.id == int(cleaned_ref)))
     else:
         problem = db.scalar(
-            select(Problem).where(func.lower(Problem.code) == cleaned_ref.lower())
+            base_stmt.where(func.lower(Problem.code) == cleaned_ref.lower())
         )
 
     if problem is None:
@@ -234,7 +250,7 @@ def get_problem_detail(
 
     samples = db.scalars(
         select(TestCase)
-        .where(TestCase.problem_id == problem.id, TestCase.is_sample == True) 
+        .where(TestCase.problem_id == problem.id, TestCase.is_sample == True)
         .order_by(TestCase.order_index.asc(), TestCase.id.asc())
     ).all()
 
@@ -257,6 +273,7 @@ def get_problem_detail(
         submission_count=submission_count,
         acceptance_rate=acceptance_rate,
         user_status=u_status,
+        tags=[TagResponse.model_validate(t) for t in problem.tags],
     )
     return ProblemDetailResponse(
         **summary.model_dump(),
@@ -311,6 +328,7 @@ def list_manageable_problems(
 
     rows = db.scalars(
         select(Problem)
+        .options(selectinload(Problem.tags))
         .where(*filters)
         .order_by(Problem.id.desc())
         .offset((page - 1) * page_size)

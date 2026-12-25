@@ -14,6 +14,7 @@ from app.api.deps import require_admin_or_setter
 from app.core.security import get_optional_bearer_user
 from app.db.session import get_db
 from app.models.problem import Problem
+from app.models.tag import Tag
 from app.models.test_case import TestCase
 from app.models.user import User
 from app.schemas.problem import (
@@ -65,6 +66,23 @@ def _get_problem_by_id_or_404(db: Session, problem_id: int) -> Problem:
             detail=f"Không tìm thấy bài tập với id={problem_id}.",
         )
     return problem
+
+
+def _resolve_tags_or_400(db: Session, tag_ids: list[int]) -> list[Tag]:
+    """Lấy danh sách Tag theo tag_ids, báo 400 nếu có id không tồn tại."""
+    unique_ids = list(dict.fromkeys(tag_ids))
+    if not unique_ids:
+        return []
+
+    tags = db.query(Tag).filter(Tag.id.in_(unique_ids)).all()
+    found_ids = {t.id for t in tags}
+    missing = [tid for tid in unique_ids if tid not in found_ids]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Không tìm thấy Tag với id: {', '.join(map(str, missing))}.",
+        )
+    return tags
 
 
 def _decode_text_or_400(raw: bytes, filename: str) -> str:
@@ -225,6 +243,10 @@ def read_problems(
     search: str | None = Query(default=None, max_length=100),
     difficulty: ProblemDifficulty | None = Query(default=None),
     status_filter: ProblemStatusFilter | None = Query(default=None),
+    tags: str | None = Query(
+        default=None,
+        description="Danh sách slug Tag phân tách bằng dấu phẩy (ví dụ: quy-hoach-dong,do-thi)",
+    ),
     sort_by: ProblemSortBy = Query(default="id"),
     sort_order: SortOrder = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -232,12 +254,18 @@ def read_problems(
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_bearer_user),
 ) -> ProblemListResponse:
-    """Return paginated public problems filtered by keyword, difficulty, status and sorting."""
+    """Return paginated public problems filtered by keyword, difficulty, status, tags and sorting."""
+    tag_slugs = (
+        [s.strip() for s in tags.split(",") if s.strip()]
+        if tags
+        else None
+    )
     return list_public_problems(
         db,
         search=search,
         difficulty=difficulty,
         status_filter=status_filter,
+        tags=tag_slugs,
         sort_by=sort_by,
         sort_order=sort_order,
         page=page,
@@ -316,6 +344,8 @@ def create_problem_endpoint(
             detail=f"Mã bài tập '{clean_code}' đã tồn tại.",
         )
 
+    resolved_tags = _resolve_tags_or_400(db, payload.tag_ids)
+
     problem = Problem(
         code=clean_code,
         title=clean_title,
@@ -329,6 +359,7 @@ def create_problem_endpoint(
         is_public=payload.is_public,
         contest_id=payload.contest_id,
         created_by=current_user.id,
+        tags=resolved_tags,
     )
     db.add(problem)
     _commit_or_409(db, f"Không thể tạo bài tập do xung đột dữ liệu (mã '{clean_code}' hoặc contest_id).")
@@ -350,6 +381,8 @@ def update_problem_endpoint(
 ) -> Problem:
     problem = _get_problem_by_id_or_404(db, problem_id)
     updates = payload.model_dump(exclude_unset=True)
+
+    tag_ids = updates.pop("tag_ids", None)
 
     if "code" in updates and updates["code"] is not None:
         clean_code = updates["code"].strip()
@@ -381,6 +414,9 @@ def update_problem_endpoint(
 
     for key, val in updates.items():
         setattr(problem, key, val)
+
+    if tag_ids is not None:
+        problem.tags = _resolve_tags_or_400(db, tag_ids)
 
     _commit_or_409(db, "Không thể cập nhật bài tập do xung đột mã hoặc ràng buộc dữ liệu.")
     db.refresh(problem)

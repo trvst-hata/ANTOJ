@@ -5,17 +5,19 @@ import {
   Clock,
   ListOrdered,
   Lock,
+  Pencil,
   Plus,
   Trash2,
   Trophy,
   XCircle,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Table,
   TableBody,
@@ -32,6 +34,7 @@ import {
   fetchContestStandings,
   registerContest,
   removeContestProblem,
+  updateContest,
 } from '@/services/contestService';
 import { calculateContestRatings } from '@/services/ratingService';
 import type { ContestDetail, ContestStandingsResponse } from '@/types/contest';
@@ -39,8 +42,15 @@ import type { ContestRatingCalculateResponse } from '@/types/rating';
 import { formatDateShortVi, parseUtcDate } from '@/utils/ojFormat';
 import { getRatingTierMeta } from '@/utils/ratingTier';
 
+function toLocalInput(iso: string): string {
+  const date = parseUtcDate(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function ContestDetailPage() {
   const { contestId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { status: authStatus, user } = useAuth();
   const isAuthenticated = authStatus === 'authenticated';
@@ -67,6 +77,26 @@ export function ContestDetailPage() {
   const [calculatingRatings, setCalculatingRatings] = useState(false);
   const [ratingResult, setRatingResult] =
     useState<ContestRatingCalculateResponse | null>(null);
+
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editStartTime, setEditStartTime] = useState('');
+  const [editEndTime, setEditEndTime] = useState('');
+  const [editIsRated, setEditIsRated] = useState(true);
+  const [editPassword, setEditPassword] = useState('');
+  const [editClearPassword, setEditClearPassword] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const populateEditForm = useCallback((c: ContestDetail) => {
+    setEditTitle(c.title);
+    setEditDescription(c.description ?? '');
+    setEditStartTime(toLocalInput(c.start_time));
+    setEditEndTime(toLocalInput(c.end_time));
+    setEditIsRated(c.is_rated !== false);
+    setEditPassword('');
+    setEditClearPassword(false);
+  }, []);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     if (!contestId) return;
@@ -101,6 +131,13 @@ export function ContestDetailPage() {
     void loadData(controller.signal);
     return () => controller.abort();
   }, [loadData]);
+
+  useEffect(() => {
+    if (contest && canManage && searchParams.get('edit') === '1' && !isEditOpen) {
+      populateEditForm(contest);
+      setIsEditOpen(true);
+    }
+  }, [contest, canManage, searchParams, isEditOpen, populateEditForm]);
 
   useEffect(() => {
     if (!contest) {
@@ -187,6 +224,56 @@ export function ContestDetailPage() {
       );
     } finally {
       setRegistering(false);
+    }
+  }
+
+  async function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!contest) return;
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+
+    const cleanedTitle = editTitle.trim();
+    if (!cleanedTitle) {
+      setErrorMessage('Tên kỳ thi không được để trống.');
+      return;
+    }
+    const startDate = new Date(editStartTime);
+    const endDate = new Date(editEndTime);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      setErrorMessage('Thời gian bắt đầu hoặc kết thúc không hợp lệ.');
+      return;
+    }
+    if (endDate <= startDate) {
+      setErrorMessage('Thời gian kết thúc phải sau thời gian bắt đầu.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      await updateContest(contest.id, {
+        title: cleanedTitle,
+        description: editDescription.trim() || null,
+        start_time: startDate.toISOString(),
+        end_time: endDate.toISOString(),
+        is_rated: editIsRated,
+        password: !editClearPassword && editPassword.trim() ? editPassword.trim() : undefined,
+        clear_password: editClearPassword,
+      });
+      setIsEditOpen(false);
+      if (searchParams.get('edit') === '1') {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('edit');
+        setSearchParams(nextParams, { replace: true });
+      }
+      setFeedbackMessage('Đã cập nhật thông tin kỳ thi.');
+      await loadData();
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Không thể cập nhật kỳ thi.',
+      );
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -373,13 +460,161 @@ export function ContestDetailPage() {
                 </Badge>
               )}
             </div>
-            <h1 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
-              {contest.title}
-            </h1>
-            {contest.description && (
-              <p className="mt-1 text-sm text-slate-600">{contest.description}</p>
-            )}
+            <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+                  {contest.title}
+                </h1>
+                {contest.description && (
+                  <p className="mt-1 text-sm text-slate-600">{contest.description}</p>
+                )}
+              </div>
+              {canManage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 shrink-0 border-[#dfe3ea] bg-white text-xs"
+                  onClick={() => {
+                    if (!isEditOpen) {
+                      populateEditForm(contest);
+                      setIsEditOpen(true);
+                    } else {
+                      setIsEditOpen(false);
+                      if (searchParams.get('edit') === '1') {
+                        const nextParams = new URLSearchParams(searchParams);
+                        nextParams.delete('edit');
+                        setSearchParams(nextParams, { replace: true });
+                      }
+                    }
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isEditOpen ? 'Đóng' : 'Chỉnh sửa'}</span>
+                </Button>
+              )}
+            </div>
           </div>
+
+          {isEditOpen && canManage && (
+            <div className="oj-panel overflow-hidden">
+              <div className="oj-sidebox-title">Chỉnh sửa thông tin kỳ thi</div>
+              <form className="grid gap-3.5 p-4" onSubmit={handleSaveEdit}>
+                <div className="space-y-1">
+                  <Label htmlFor="edit-contest-title" className="text-xs">
+                    Tên kỳ thi *
+                  </Label>
+                  <Input
+                    id="edit-contest-title"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="edit-contest-desc" className="text-xs">
+                    Mô tả
+                  </Label>
+                  <Textarea
+                    id="edit-contest-desc"
+                    rows={3}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-contest-start" className="text-xs">
+                      Thời gian bắt đầu *
+                    </Label>
+                    <Input
+                      id="edit-contest-start"
+                      type="datetime-local"
+                      value={editStartTime}
+                      onChange={(e) => setEditStartTime(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-contest-end" className="text-xs">
+                      Thời gian kết thúc *
+                    </Label>
+                    <Input
+                      id="edit-contest-end"
+                      type="datetime-local"
+                      value={editEndTime}
+                      onChange={(e) => setEditEndTime(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2 pt-1">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={editIsRated}
+                        onChange={(e) => setEditIsRated(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#0f766e]"
+                      />
+                      <span>Tính điểm Rating (Rated)</span>
+                    </label>
+                    {contest.has_password && (
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-rose-700">
+                        <input
+                          type="checkbox"
+                          checked={editClearPassword}
+                          onChange={(e) => setEditClearPassword(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-rose-600"
+                        />
+                        <span>Gỡ mật khẩu phòng thi</span>
+                      </label>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-contest-password" className="text-xs">
+                      Mật khẩu mới (tuỳ chọn)
+                    </Label>
+                    <Input
+                      id="edit-contest-password"
+                      type="password"
+                      disabled={editClearPassword}
+                      placeholder={
+                        contest.has_password
+                          ? 'Để trống nếu giữ nguyên mật khẩu'
+                          : 'Để trống nếu thi mở'
+                      }
+                      value={editPassword}
+                      onChange={(e) => setEditPassword(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={savingEdit}
+                    onClick={() => {
+                      setIsEditOpen(false);
+                      if (searchParams.get('edit') === '1') {
+                        const nextParams = new URLSearchParams(searchParams);
+                        nextParams.delete('edit');
+                        setSearchParams(nextParams, { replace: true });
+                      }
+                    }}
+                  >
+                    Hủy
+                  </Button>
+                  <Button type="submit" size="sm" disabled={savingEdit}>
+                    {savingEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
 
           <div className="oj-panel overflow-hidden">
             <div className="flex gap-1 border-b border-[#dfe3ea] bg-[#f8fafc] px-2 pt-1.5">

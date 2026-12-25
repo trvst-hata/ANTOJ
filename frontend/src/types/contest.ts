@@ -53,6 +53,16 @@ export interface ContestCreatePayload {
   password?: string | null;
 }
 
+export interface ContestUpdatePayload {
+  title?: string;
+  description?: string | null;
+  start_time?: string;
+  end_time?: string;
+  is_rated?: boolean;
+  password?: string | null;
+  clear_password?: boolean;
+}
+
 export interface ContestProblemAttachPayload {
   problem_code: string;
   label: string;

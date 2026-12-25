@@ -136,6 +136,31 @@ def test_problem_max_score_partial_scoring_and_contest_password(env) -> None:
     assert sd["score"] == 125.0
     assert sd["max_score"] == 250
 
+    # 4. Update contest title, is_rated, and clear password
+    upd_res = client.put(
+        f"/api/contests/{cid}",
+        headers=_headers(admin, settings),
+        json={"title": "Public Rated Contest", "is_rated": True, "clear_password": True},
+    )
+    assert upd_res.status_code == 200
+    assert upd_res.json()["title"] == "Public Rated Contest"
+    assert upd_res.json()["is_rated"] is True
+    assert upd_res.json()["has_password"] is False
+
+    student2 = User(
+        username="lq_stu2",
+        email="lq_stu2@antoj.local",
+        password_hash=hash_password("Pass@123"),
+        role="USER",
+    )
+    db.add(student2)
+    db.commit()
+    db.refresh(student2)
+    assert client.post(
+        f"/api/contests/{cid}/register",
+        headers=_headers(student2, settings),
+    ).status_code == 201
+
 
 def test_community_announcements_proposals_reports_profile_and_leaderboard(env) -> None:
     client, db, settings = env

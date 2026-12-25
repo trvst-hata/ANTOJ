@@ -21,12 +21,18 @@ from app.schemas.problem import (
     ProblemDetailResponse,
     ProblemDifficulty,
     ProblemListResponse,
+    ProblemManageListResponse,
     ProblemManageResponse,
     ProblemUpdateRequest,
+    ProblemVisibilityFilter,
     TestCaseManageResponse,
     TestCaseUploadResponse,
 )
-from app.services.problem_service import get_problem_detail, list_public_problems
+from app.services.problem_service import (
+    get_problem_detail,
+    list_manageable_problems,
+    list_public_problems,
+)
 
 router = APIRouter(prefix="/api/problems", tags=["problems"])
 
@@ -224,6 +230,32 @@ def read_problems(
         db,
         search=search,
         difficulty=difficulty,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get(
+    "/manage",
+    response_model=ProblemManageListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List all problems including hidden drafts (Admin/Setter)",
+)
+def read_manageable_problems(
+    search: str | None = Query(default=None, max_length=100),
+    difficulty: ProblemDifficulty | None = Query(default=None),
+    visibility: ProblemVisibilityFilter = Query(default="ALL"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin_or_setter),
+) -> ProblemManageListResponse:
+    """Return paginated problems (public and hidden) with test case counts."""
+    return list_manageable_problems(
+        db,
+        search=search,
+        difficulty=difficulty,
+        visibility=visibility,
         page=page,
         page_size=page_size,
     )

@@ -5,6 +5,7 @@ import RegisterPage from './app/auth/register';
 import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
 import { ContestsPage } from './pages/ContestsPage';
@@ -75,6 +76,16 @@ function AppRoutes() {
         element={
           isAuthenticated ? (
             <SubmissionDetailPage />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
+      <Route
+        path="/admin/problems"
+        element={
+          isAuthenticated ? (
+            <AdminProblemsPage />
           ) : (
             <Navigate to="/login" replace />
           )

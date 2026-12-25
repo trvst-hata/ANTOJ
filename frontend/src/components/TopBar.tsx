@@ -11,7 +11,12 @@ export function TopBar() {
   const isProblemsActive = location.pathname.startsWith('/problems');
   const isContestsActive = location.pathname.startsWith('/contests');
   const isSubmissionsActive = location.pathname.startsWith('/submissions');
-  const isAdminActive = location.pathname.startsWith('/admin');
+  const isAdminProblemsActive = location.pathname.startsWith('/admin/problems');
+  const isAdminUsersActive = location.pathname.startsWith('/admin/users');
+  const canManageProblems =
+    user?.role === 'SETTER' ||
+    user?.role === 'ADMIN' ||
+    user?.role === 'SUPER_ADMIN';
 
   return (
     <header className="h-12 shrink-0 border-b border-slate-200 bg-white px-4 sm:px-6">
@@ -63,13 +68,27 @@ export function TopBar() {
               </Link>
             )}
 
+            {status === 'authenticated' && canManageProblems && (
+              <Link
+                to="/admin/problems"
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
+                  isAdminProblemsActive
+                    ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                )}
+              >
+                Quản lý đề bài
+              </Link>
+            )}
+
             {status === 'authenticated' &&
               (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && (
               <Link
                 to="/admin/users"
                 className={cn(
                   'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
-                  isAdminActive
+                  isAdminUsersActive
                     ? 'bg-[#1fa6a0]/10 text-[#1fa6a0]'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                 )}

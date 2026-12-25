@@ -9,13 +9,18 @@ import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
 import { ContestsPage } from './pages/ContestsPage';
+import { CoursesPage } from './pages/CoursesPage';
 import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
+import { HomePage } from './pages/HomePage';
+import { LearningPage } from './pages/LearningPage';
+import { OrgDetailPage } from './pages/OrgDetailPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
+import { UserProfilePage } from './pages/UserProfilePage';
 
 function AppRoutes() {
   const { status } = useAuth();
@@ -78,8 +83,12 @@ function AppRoutes() {
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route path="/status" element={<SystemStatusPage />} />
+      <Route path="/orgs" element={<CoursesPage />} />
+      <Route path="/orgs/:orgId" element={<OrgDetailPage />} />
+      <Route path="/courses" element={<LearningPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
+      <Route path="/home" element={<HomePage />} />
       <Route
         path="/submissions"
         element={
@@ -100,6 +109,7 @@ function AppRoutes() {
           )
         }
       />
+      <Route path="/users/:username" element={<UserProfilePage />} />
       <Route
         path="/admin/problems"
         element={
@@ -120,8 +130,8 @@ function AppRoutes() {
           )
         }
       />
-      <Route path="/" element={<Navigate to="/problems" replace />} />
-      <Route path="*" element={<Navigate to="/problems" replace />} />
+      <Route path="/" element={<Navigate to="/home" replace />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   );
 }

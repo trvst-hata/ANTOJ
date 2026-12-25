@@ -106,7 +106,7 @@ def get_settings() -> Settings:
         judge_queue_key=os.getenv("JUDGE_QUEUE_KEY", "antoj:judge:queue"),
         jwt_secret_key=os.getenv("JWT_SECRET_KEY", "dev-insecure-secret-change-me"),
         jwt_algorithm=os.getenv("JWT_ALGORITHM", "HS256"),
-        jwt_access_token_expire_minutes=int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60")),
+        jwt_access_token_expire_minutes=int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "10080")),
         cors_origins=_parse_csv(
             os.getenv("CORS_ORIGINS"),
             ("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"),

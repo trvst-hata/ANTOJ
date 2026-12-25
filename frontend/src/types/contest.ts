@@ -24,6 +24,10 @@ export interface ContestSummary {
   participant_count: number;
   problem_count: number;
   is_registered: boolean;
+  org_id?: number | null;
+  org_name?: string | null;
+  org_code?: string | null;
+  can_manage?: boolean;
   created_by?: number | null;
   created_at: string;
 }

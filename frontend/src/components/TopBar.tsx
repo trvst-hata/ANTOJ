@@ -10,6 +10,8 @@ export function TopBar() {
 
   const isProblemsActive = location.pathname.startsWith('/problems');
   const isContestsActive = location.pathname.startsWith('/contests');
+  const isCoursesActive = location.pathname.startsWith('/courses');
+  const isOrgsActive = location.pathname.startsWith('/orgs');
   const isStatusActive = location.pathname.startsWith('/status');
   const isSubmissionsActive = location.pathname.startsWith('/submissions');
   const isAdminProblemsActive = location.pathname.startsWith('/admin/problems');
@@ -34,12 +36,15 @@ export function TopBar() {
       <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-4">
           <Link
-            to="/problems"
+            to="/home"
+            title="Trang chủ"
             className="flex shrink-0 items-center gap-1.5 font-mono text-base font-semibold tracking-tight text-[#0f766e]"
           >
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded border border-[#1fa6a0]/40 bg-[#1fa6a0]/10 text-xs font-bold text-[#0f766e]">
-              A
-            </span>
+            <img
+              src="/ant-logo.png"
+              alt="ANTOJ"
+              className="h-7 w-7 shrink-0 object-contain"
+            />
             <span>ANTOJ</span>
           </Link>
 
@@ -53,6 +58,14 @@ export function TopBar() {
 
             <Link to="/contests" className={navLinkClass(isContestsActive)}>
               Kỳ thi
+            </Link>
+
+            <Link to="/courses" className={navLinkClass(isCoursesActive)}>
+              Khóa học & Quiz
+            </Link>
+
+            <Link to="/orgs" className={navLinkClass(isOrgsActive)}>
+              Nhóm
             </Link>
 
             <Link to="/status" className={navLinkClass(isStatusActive)}>

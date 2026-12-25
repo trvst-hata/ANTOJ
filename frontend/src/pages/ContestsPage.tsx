@@ -37,6 +37,8 @@ export function ContestsPage() {
     user?.role === 'SUPER_ADMIN';
 
   const [filter, setFilter] = useState<ContestFilterStatus>('ALL');
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [hideOrgContests, setHideOrgContests] = useState(false);
   const [contests, setContests] = useState<ContestSummary[]>([]);
   const [allContests, setAllContests] = useState<ContestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,11 +63,6 @@ export function ContestsPage() {
         const res = await fetchContests('ALL', signal);
         if (signal.aborted) return;
         setAllContests(res.items);
-        setContests(
-          filter === 'ALL'
-            ? res.items
-            : res.items.filter((c) => c.status === filter),
-        );
       } catch (error: unknown) {
         if (signal.aborted) return;
         if (error instanceof ApiError && error.code === 'ABORTED') return;
@@ -80,8 +77,23 @@ export function ContestsPage() {
         }
       }
     },
-    [filter],
+    [],
   );
+
+  useEffect(() => {
+    const kw = searchKeyword.trim().toLowerCase();
+    const visible = allContests.filter((c) => {
+      if (hideOrgContests && c.org_id != null) return false;
+      if (kw) {
+        const hay = `${c.title} ${c.description ?? ''} ${c.org_name ?? ''} ${c.org_code ?? ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+    setContests(
+      filter === 'ALL' ? visible : visible.filter((c) => c.status === filter),
+    );
+  }, [allContests, filter, hideOrgContests, searchKeyword]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -177,11 +189,21 @@ export function ContestsPage() {
     }
   };
 
+  const baseVisibleContests = allContests.filter((c) => {
+    if (hideOrgContests && c.org_id != null) return false;
+    const kw = searchKeyword.trim().toLowerCase();
+    if (kw) {
+      const hay = `${c.title} ${c.description ?? ''} ${c.org_name ?? ''} ${c.org_code ?? ''}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
   const countByStatus = {
-    ALL: allContests.length,
-    RUNNING: allContests.filter((c) => c.status === 'RUNNING').length,
-    UPCOMING: allContests.filter((c) => c.status === 'UPCOMING').length,
-    ENDED: allContests.filter((c) => c.status === 'ENDED').length,
+    ALL: baseVisibleContests.length,
+    RUNNING: baseVisibleContests.filter((c) => c.status === 'RUNNING').length,
+    UPCOMING: baseVisibleContests.filter((c) => c.status === 'UPCOMING').length,
+    ENDED: baseVisibleContests.filter((c) => c.status === 'ENDED').length,
   };
 
   return (
@@ -365,6 +387,18 @@ export function ContestsPage() {
                       >
                         {contest.title}
                       </Link>
+                      {contest.org_id ? (
+                        <Link
+                          to={`/orgs/${contest.org_id}`}
+                          className="rounded bg-slate-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#0f766e]"
+                        >
+                          {contest.org_name || contest.org_code || `Nhóm #${contest.org_id}`}
+                        </Link>
+                      ) : (
+                        <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
+                          ✓ Chính thức
+                        </span>
+                      )}
                       {getStatusBadge(contest.status)}
                       {contest.is_registered && (
                         <Badge variant="outline" className="whitespace-nowrap border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]">
@@ -422,6 +456,27 @@ export function ContestsPage() {
 
         {/* RIGHT SIDEBAR */}
         <aside className="space-y-4 lg:sticky lg:top-16">
+          <div className="oj-panel overflow-hidden">
+            <div className="oj-sidebox-title">Tìm kiếm & Bộ lọc</div>
+            <div className="space-y-3 p-3.5 text-xs">
+              <Input
+                placeholder="Tìm kiếm kỳ thi, tên nhóm..."
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <label className="flex cursor-pointer items-center gap-2 text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={hideOrgContests}
+                  onChange={(e) => setHideOrgContests(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#0f766e]"
+                />
+                <span>Ẩn các kỳ thi của nhóm</span>
+              </label>
+            </div>
+          </div>
+
           <div className="oj-panel overflow-hidden">
             <div className="oj-sidebox-title">Tổng quan kỳ thi</div>
             <dl className="divide-y divide-slate-100 text-xs">

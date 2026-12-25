@@ -41,12 +41,14 @@ export function ContestDetailPage() {
   const navigate = useNavigate();
   const { status: authStatus, user } = useAuth();
   const isAuthenticated = authStatus === 'authenticated';
-  const canManage =
-    user?.role === 'SETTER' ||
-    user?.role === 'ADMIN' ||
-    user?.role === 'SUPER_ADMIN';
 
   const [contest, setContest] = useState<ContestDetail | null>(null);
+  const canManage = Boolean(
+    contest?.can_manage ||
+      user?.role === 'SETTER' ||
+      user?.role === 'ADMIN' ||
+      user?.role === 'SUPER_ADMIN',
+  );
   const [standings, setStandings] = useState<ContestStandingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -240,11 +242,21 @@ export function ContestDetailPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 sm:px-6">
-      <div className="flex items-center gap-2 text-xs text-slate-600">
-        <Link to="/contests" className="oj-link inline-flex items-center gap-1 font-medium">
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Kỳ thi</span>
-        </Link>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        {contest.org_id ? (
+          <Link
+            to={`/orgs/${contest.org_id}`}
+            className="oj-link inline-flex items-center gap-1 font-medium"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Quay lại nhóm</span>
+          </Link>
+        ) : (
+          <Link to="/contests" className="oj-link inline-flex items-center gap-1 font-medium">
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Kỳ thi</span>
+          </Link>
+        )}
         <span className="text-slate-400">/</span>
         <span className="font-mono font-semibold text-slate-900">
           Contest #{contest.id}
@@ -272,6 +284,14 @@ export function ContestDetailPage() {
               <span className="rounded border border-[#dfe3ea] bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0f766e]">
                 CONTEST #{contest.id}
               </span>
+              {contest.org_id && (
+                <Badge
+                  variant="outline"
+                  className="whitespace-nowrap border-[#1fa6a0]/40 bg-[#1fa6a0]/10 text-[#0f766e]"
+                >
+                  Kỳ thi nội bộ nhóm
+                </Badge>
+              )}
               {isEnded ? (
                 <Badge variant="secondary" className="whitespace-nowrap">
                   Đã kết thúc

@@ -1,6 +1,6 @@
 """Authentication endpoints: register, login, Google OAuth, and current user profile."""
 
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
@@ -41,6 +41,66 @@ def _resolve_public_origin(request: Request) -> str:
     return f"{scheme}://{host}"
 
 
+def _extract_origin(url: str | None) -> str | None:
+    if not url:
+        return None
+    parsed = urlparse(url.strip())
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return None
+
+
+def _resolve_frontend_origin(request: Request, settings: Settings) -> str:
+    """Resolve the public frontend origin safely across proxies and explicit env config."""
+    if settings.frontend_url:
+        return settings.frontend_url.rstrip("/")
+
+    forwarded_host = request.headers.get("x-forwarded-host")
+    if forwarded_host:
+        forwarded_proto = request.headers.get("x-forwarded-proto")
+        scheme = (
+            forwarded_proto.split(",", 1)[0].strip()
+            if forwarded_proto
+            else request.url.scheme
+        )
+        host = forwarded_host.split(",", 1)[0].strip()
+        if host:
+            return f"{scheme}://{host}"
+
+    redirect_origin = _extract_origin(settings.google_redirect_uri)
+    if redirect_origin:
+        return redirect_origin
+
+    cors_set = {o.rstrip("/") for o in settings.cors_origins}
+    for hdr in ("origin", "referer"):
+        candidate = _extract_origin(request.headers.get(hdr))
+        if candidate and candidate in cors_set:
+            return candidate
+
+    return _resolve_public_origin(request)
+
+
+@router.get(
+    "/google/status",
+    status_code=status.HTTP_200_OK,
+    summary="Report whether Google OAuth is configured on the server",
+)
+def google_status(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Expose non-secret Google OAuth configuration status for the login UI."""
+    frontend_origin = _resolve_frontend_origin(request, settings)
+    redirect_uri = (
+        settings.google_redirect_uri
+        or f"{frontend_origin}/api/auth/google/callback"
+    )
+    return {
+        "enabled": bool(settings.google_client_id and settings.google_client_secret),
+        "redirect_uri": redirect_uri,
+    }
+
+
 @router.get(
     "/google/login",
     status_code=status.HTTP_302_FOUND,
@@ -51,7 +111,7 @@ def google_login(
     settings: Settings = Depends(get_settings),
 ) -> RedirectResponse:
     """Initiate Google OAuth 2.0 Authorization Code flow."""
-    frontend_origin = _resolve_public_origin(request)
+    frontend_origin = _resolve_frontend_origin(request, settings)
     if not settings.google_client_id or not settings.google_client_secret:
         return RedirectResponse(
             url=f"{frontend_origin}/login?google_error=not_configured",
@@ -97,7 +157,7 @@ def google_callback(
     settings: Settings = Depends(get_settings),
 ) -> RedirectResponse:
     """Verify OAuth state, exchange code with Google, upsert user, and redirect with JWT."""
-    fallback_origin = _resolve_public_origin(request)
+    fallback_origin = _resolve_frontend_origin(request, settings)
     frontend_origin = fallback_origin
     redirect_uri = (
         settings.google_redirect_uri
@@ -203,6 +263,30 @@ def login(
         access_token=access_token,
         token_type="bearer",
         user=UserResponse.model_validate(user),
+    )
+
+
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Issue a fresh JWT access token for an active authenticated user",
+)
+def refresh_token(
+    current_user: User = Depends(require_bearer_user),
+    settings: Settings = Depends(get_settings),
+) -> TokenResponse:
+    """Sliding session refresh: replace a valid token with a newly signed JWT."""
+    if not current_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled.",
+        )
+    access_token = create_access_token(user=current_user, settings=settings)
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(current_user),
     )
 
 

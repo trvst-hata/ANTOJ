@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -98,6 +99,26 @@ function resolveInitialAuthState(): InitialAuthState {
   };
 }
 
+function shouldRefreshToken(token: string): boolean {
+  const claims = decodeJwtClaims(token);
+  if (!claims?.exp) return false;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const remaining = claims.exp - nowSeconds;
+  if (remaining <= 0) return false;
+
+  if (claims.iat && claims.exp > claims.iat) {
+    const total = claims.exp - claims.iat;
+    if (remaining < total * 0.5) {
+      return true;
+    }
+    const threshold = total >= 2 * 24 * 3600 ? 24 * 3600 : 15 * 60;
+    return remaining < threshold;
+  }
+  return remaining < 15 * 60;
+}
+
+const REFRESH_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<User | null>(null);
@@ -105,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [tokenType, setTokenType] = useState<string>('Bearer');
   const [claims, setClaims] = useState<JwtClaims | null>(null);
   const [notice, setNotice] = useState<AuthNotice | null>(null);
+  const refreshInFlightRef = useRef(false);
 
   const applyUnauthenticated = useCallback((nextNotice: AuthNotice | null) => {
     setStatus('unauthenticated');
@@ -113,6 +135,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTokenType('Bearer');
     setClaims(null);
     setNotice(nextNotice);
+  }, []);
+
+  const attemptSilentRefresh = useCallback(async (activeToken: string) => {
+    if (refreshInFlightRef.current) return;
+    if (isTokenExpired(activeToken, 0) || !shouldRefreshToken(activeToken)) {
+      return;
+    }
+    refreshInFlightRef.current = true;
+    try {
+      const freshSession = await authService.refreshToken();
+      setUser(freshSession.user);
+      setToken(freshSession.token);
+      setTokenType(freshSession.tokenType);
+      setClaims(freshSession.claims);
+    } catch {
+      // Ignore transient/background refresh errors so active sessions aren't abruptly cleared.
+    } finally {
+      refreshInFlightRef.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -138,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (controller.signal.aborted) return;
         setUser(freshUser);
         tokenStorage.saveSession(activeToken, activeTokenType, freshUser);
+        void attemptSilentRefresh(activeToken);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -149,7 +191,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [attemptSilentRefresh]);
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !token) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      const current = tokenStorage.getToken();
+      if (current) {
+        void attemptSilentRefresh(current);
+      }
+    }, REFRESH_CHECK_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        const current = tokenStorage.getToken();
+        if (current) {
+          void attemptSilentRefresh(current);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [status, token, attemptSilentRefresh]);
 
   useEffect(() => {
     const unregister = registerUnauthorizedHandler((reason) => {

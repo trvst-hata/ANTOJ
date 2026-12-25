@@ -38,7 +38,7 @@ export function RatingChart({ history, currentRating }: RatingChartProps) {
 
   const allValues = [
     currentRating,
-    ...history.map((h) => h.old_rating),
+    ...history.map((h) => h.old_rating).filter((v) => v > 0),
     ...history.map((h) => h.new_rating),
   ];
   const minVal = Math.max(0, Math.min(...allValues) - 120);

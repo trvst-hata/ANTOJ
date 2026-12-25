@@ -32,12 +32,15 @@ from app.services.contest_service import (
     utc_now_naive,
 )
 
-DEFAULT_RATING = 1200
+DEFAULT_RATING = 0
+INITIAL_ELO_SEED = 1200
 MIN_RATING = 100
 MAX_DELTA = 250
 
 
 def rating_to_tier(rating: int) -> RatingTierName:
+    if rating <= 0:
+        return "Unrated"
     if rating < 1200:
         return "Newbie"
     if rating < 1400:
@@ -476,13 +479,16 @@ def calculate_contest_ratings(
             u = db.get(User, uid)
             if u is None:
                 continue
-            u.rating = max(MIN_RATING, int(u.rating) - delta_map[uid])
             remaining_hist = db.scalars(
                 select(RatingHistory).where(RatingHistory.user_id == uid)
             ).all()
             u.contests_rated = len(remaining_hist)
-            max_hist = max((h.new_rating for h in remaining_hist), default=DEFAULT_RATING)
-            u.max_rating = max(DEFAULT_RATING, u.rating, max_hist)
+            if not remaining_hist:
+                u.rating = DEFAULT_RATING
+                u.max_rating = DEFAULT_RATING
+            else:
+                u.rating = max(MIN_RATING, int(u.rating) - delta_map[uid])
+                u.max_rating = max(u.rating, *(h.new_rating for h in remaining_hist))
         db.flush()
 
     standings = get_contest_standings(db, contest_id=contest.id)
@@ -501,7 +507,11 @@ def calculate_contest_ratings(
     elo_input = [
         (
             row.user_id,
-            int(users_map[row.user_id].rating if users_map[row.user_id].rating is not None else DEFAULT_RATING),
+            (
+                INITIAL_ELO_SEED
+                if int(users_map[row.user_id].contests_rated or 0) == 0
+                else int(users_map[row.user_id].rating or INITIAL_ELO_SEED)
+            ),
             row.total_score,
             row.penalty_minutes,
         )
@@ -513,8 +523,10 @@ def calculate_contest_ratings(
     calc_time = utc_now_naive()
     changes: list[ContestRatingChangeItem] = []
 
-    for uid, disp_rank, old_r, new_r, delta in elo_results:
+    for uid, disp_rank, _seed_r, new_r, _elo_delta in elo_results:
         user = users_map[uid]
+        actual_old_r = int(user.rating or DEFAULT_RATING)
+        stored_delta = new_r - actual_old_r
         user.rating = new_r
         user.max_rating = max(int(user.max_rating or DEFAULT_RATING), new_r)
         user.contests_rated = int(user.contests_rated or 0) + 1
@@ -524,9 +536,9 @@ def calculate_contest_ratings(
                 user_id=uid,
                 contest_id=contest.id,
                 rank=disp_rank,
-                old_rating=old_r,
+                old_rating=actual_old_r,
                 new_rating=new_r,
-                delta=delta,
+                delta=stored_delta,
                 recorded_at=calc_time,
             )
         )
@@ -535,9 +547,9 @@ def calculate_contest_ratings(
                 user_id=uid,
                 username=user.username,
                 rank=disp_rank,
-                old_rating=old_r,
+                old_rating=actual_old_r,
                 new_rating=new_r,
-                delta=delta,
+                delta=stored_delta,
             )
         )
 

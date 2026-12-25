@@ -50,9 +50,9 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     client, db, settings = rating_env
     now = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    admin = User(username="r_admin", email="r_admin@antoj.local", password_hash="h", role="ADMIN", rating=1200, max_rating=1200)
-    alice = User(username="alice_r", email="alice_r@antoj.local", password_hash="h", role="USER", rating=1200, max_rating=1200)
-    bob = User(username="bob_r", email="bob_r@antoj.local", password_hash="h", role="USER", rating=1200, max_rating=1200)
+    admin = User(username="r_admin", email="r_admin@antoj.local", password_hash="h", role="ADMIN")
+    alice = User(username="alice_r", email="alice_r@antoj.local", password_hash="h", role="USER")
+    bob = User(username="bob_r", email="bob_r@antoj.local", password_hash="h", role="USER")
     p1 = Problem(code="RP1", title="Rating Prob 1", description="d", difficulty="EASY", is_public=True)
     p2 = Problem(code="RP2", title="Rating Prob 2", description="d", difficulty="MEDIUM", is_public=True)
 
@@ -112,6 +112,10 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     ])
     db.commit()
 
+    # 0. Before any rated contest, all users default to rating 0 (Unrated)
+    initial_lb = client.get("/api/ratings/leaderboard").json()
+    assert all(item["rating"] == 0 and item["tier"] == "Unrated" for item in initial_lb["items"])
+
     # 1. Non-admin cannot calculate ratings (403)
     assert (
         client.post(
@@ -139,10 +143,12 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     calc_body = calc_res.json()
     assert calc_body["updated_count"] == 2
     by_user = {c["username"]: c for c in calc_body["changes"]}
-    assert by_user["alice_r"]["delta"] > 0
-    assert by_user["bob_r"]["delta"] < 0
+    assert by_user["alice_r"]["old_rating"] == 0
     assert by_user["alice_r"]["new_rating"] > 1200
-    assert by_user["bob_r"]["new_rating"] < 1200
+    assert by_user["alice_r"]["delta"] == by_user["alice_r"]["new_rating"]
+    assert by_user["bob_r"]["old_rating"] == 0
+    assert 0 < by_user["bob_r"]["new_rating"] < 1200
+    assert by_user["alice_r"]["new_rating"] > by_user["bob_r"]["new_rating"]
     alice_new = by_user["alice_r"]["new_rating"]
 
     # 4. Duplicate calculate without recalculate=true -> 409
@@ -161,7 +167,7 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     )
     assert recalc.status_code == 200
     recalc_alice = next(c for c in recalc.json()["changes"] if c["username"] == "alice_r")
-    assert recalc_alice["old_rating"] == 1200
+    assert recalc_alice["old_rating"] == 0
     assert recalc_alice["new_rating"] == alice_new
 
     # 6. Leaderboard reflects real order, search, tier, and my_rank
@@ -169,9 +175,13 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     assert lb["total"] == 3
     assert lb["items"][0]["username"] == "alice_r"
     assert lb["items"][0]["rank"] == 1
-    assert lb["items"][-1]["username"] == "bob_r"
+    assert lb["items"][1]["username"] == "bob_r"
+    assert lb["items"][1]["rank"] == 2
+    assert lb["items"][-1]["username"] == "r_admin"
+    assert lb["items"][-1]["rating"] == 0
+    assert lb["items"][-1]["tier"] == "Unrated"
     assert lb["my_rank"]["username"] == "bob_r"
-    assert lb["my_rank"]["rank"] == 3
+    assert lb["my_rank"]["rank"] == 2
 
     lb_search = client.get("/api/ratings/leaderboard?search=alice").json()
     assert lb_search["total"] == 1
@@ -179,6 +189,10 @@ def test_rating_elo_calculation_leaderboard_home_and_profile(rating_env) -> None
     lb_newbie = client.get("/api/ratings/leaderboard?tier=Newbie").json()
     assert lb_newbie["total"] == 1
     assert lb_newbie["items"][0]["username"] == "bob_r"
+
+    lb_unrated = client.get("/api/ratings/leaderboard?tier=Unrated").json()
+    assert lb_unrated["total"] == 1
+    assert lb_unrated["items"][0]["username"] == "r_admin"
 
     # 7. Home summary returns real stats + top_rated + my_rating + history
     hs = client.get("/api/ratings/home-summary", headers=_headers(alice, settings)).json()

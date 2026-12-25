@@ -22,10 +22,10 @@ class User(Base):
         Boolean, nullable=False, default=True, server_default=text("1")
     )
     rating: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1200, server_default=text("1200")
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     max_rating: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1200, server_default=text("1200")
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     contests_rated: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")

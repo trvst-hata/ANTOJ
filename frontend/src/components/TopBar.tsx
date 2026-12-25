@@ -117,7 +117,7 @@ export function TopBar() {
                 <span
                   className={cn(
                     'font-semibold',
-                    getRatingTierMeta(user.rating ?? 1200).textClass,
+                    getRatingTierMeta(user.rating ?? 0).textClass,
                   )}
                 >
                   {user.username}
@@ -126,10 +126,10 @@ export function TopBar() {
                 <span
                   className={cn(
                     'font-bold tabular-nums',
-                    getRatingTierMeta(user.rating ?? 1200).textClass,
+                    getRatingTierMeta(user.rating ?? 0).textClass,
                   )}
                 >
-                  {user.rating ?? 1200}
+                  {user.rating ?? 0}
                 </span>
                 <span className="text-slate-300">·</span>
                 <span className="text-[11px] uppercase text-[#0f766e]">

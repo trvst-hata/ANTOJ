@@ -10,8 +10,15 @@ export interface RatingTierMeta {
 
 export const RATING_TIERS: RatingTierMeta[] = [
   {
+    name: 'Unrated',
+    range: '0 (Chưa thi)',
+    hex: '#94a3b8',
+    textClass: 'text-slate-500',
+    badgeClass: 'border-slate-200 bg-slate-50 text-slate-500',
+  },
+  {
     name: 'Newbie',
-    range: '< 1200',
+    range: '1 – 1199',
     hex: '#64748b',
     textClass: 'text-slate-500',
     badgeClass: 'border-slate-200 bg-slate-100 text-slate-600',
@@ -60,14 +67,15 @@ export const RATING_TIERS: RatingTierMeta[] = [
   },
 ];
 
-const DEFAULT_TIER: RatingTierMeta = RATING_TIERS[1]!;
+const DEFAULT_TIER: RatingTierMeta = RATING_TIERS[0]!;
 
 export function getRatingTierMeta(rating: number): RatingTierMeta {
-  if (rating < 1200) return RATING_TIERS[0]!;
-  if (rating < 1400) return RATING_TIERS[1]!;
-  if (rating < 1600) return RATING_TIERS[2]!;
-  if (rating < 1900) return RATING_TIERS[3]!;
-  if (rating < 2100) return RATING_TIERS[4]!;
-  if (rating < 2400) return RATING_TIERS[5]!;
-  return RATING_TIERS[6] ?? DEFAULT_TIER;
+  if (rating <= 0) return RATING_TIERS[0]!;
+  if (rating < 1200) return RATING_TIERS[1]!;
+  if (rating < 1400) return RATING_TIERS[2]!;
+  if (rating < 1600) return RATING_TIERS[3]!;
+  if (rating < 1900) return RATING_TIERS[4]!;
+  if (rating < 2100) return RATING_TIERS[5]!;
+  if (rating < 2400) return RATING_TIERS[6]!;
+  return RATING_TIERS[7] ?? DEFAULT_TIER;
 }

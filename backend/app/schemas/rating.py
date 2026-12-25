@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.schemas.contest import ContestSummaryResponse
 
 RatingTierName = Literal[
+    "Unrated",
     "Newbie",
     "Pupil",
     "Specialist",

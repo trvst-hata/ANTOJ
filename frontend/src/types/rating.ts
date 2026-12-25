@@ -1,6 +1,7 @@
 import type { ContestSummary } from '@/types/contest';
 
 export type RatingTierName =
+  | 'Unrated'
   | 'Newbie'
   | 'Pupil'
   | 'Specialist'

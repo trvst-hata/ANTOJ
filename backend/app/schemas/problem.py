@@ -4,6 +4,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 ProblemDifficulty = Literal["EASY", "MEDIUM", "HARD"]
 ProblemVisibilityFilter = Literal["ALL", "PUBLIC", "HIDDEN"]
+UserProblemStatus = Literal["AC", "ATTEMPTED", "UNTRIED"]
+ProblemStatusFilter = Literal["ALL", "SOLVED", "ATTEMPTED", "UNSOLVED"]
+ProblemSortBy = Literal["id", "code", "title", "difficulty", "ac_rate", "accepted_count"]
+SortOrder = Literal["asc", "desc"]
 class ProblemSummaryResponse(BaseModel):
     """Public problem summary returned in problem listing responses."""
     model_config = ConfigDict(from_attributes=True)
@@ -16,6 +20,10 @@ class ProblemSummaryResponse(BaseModel):
     is_public: bool
     contest_id: int | None = None
     created_at: datetime
+    accepted_count: int = 0
+    submission_count: int = 0
+    acceptance_rate: float = 0.0
+    user_status: UserProblemStatus | None = None
 class ProblemListResponse(BaseModel):
     """Paginated list of public programming problems."""
     items: list[ProblemSummaryResponse]

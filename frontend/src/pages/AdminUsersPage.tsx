@@ -195,14 +195,14 @@ export function AdminUsersPage() {
   const hasFilters = Boolean(debouncedSearch.trim()) || roleFilter !== 'ALL';
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
-      <Card>
-        <CardHeader className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+      <Card className="border-[#dfe3ea] shadow-none">
+        <CardHeader className="flex flex-col gap-3 border-b border-[#dfe3ea] bg-[#f8fafc] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-xl font-semibold text-[#1fa6a0]">
+            <CardTitle className="text-lg font-semibold text-slate-900">
               Quản lý tài khoản và phân quyền
             </CardTitle>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500">
               Xem danh sách người dùng và phân quyền giữa Admin, Setter và
               Student.
             </p>

@@ -89,6 +89,7 @@ CREATE TABLE Submissions (
     id INT IDENTITY(1,1) PRIMARY KEY,
     user_id INT NOT NULL FOREIGN KEY REFERENCES Users(id),
     problem_id INT NOT NULL FOREIGN KEY REFERENCES Problems(id),
+    contest_id INT NULL FOREIGN KEY REFERENCES Contests(id),
     language NVARCHAR(20) NOT NULL, -- 'cpp', 'python'
     source_code NVARCHAR(MAX) NOT NULL,
     status NVARCHAR(20) NOT NULL CONSTRAINT DF_Submissions_status DEFAULT 'Pending', -- 'Pending', 'Judging', 'Completed', 'Failed'
@@ -97,6 +98,31 @@ CREATE TABLE Submissions (
     memory_kb INT NULL,
     compile_error NVARCHAR(MAX) NULL,
     created_at DATETIME2 NOT NULL CONSTRAINT DF_Submissions_created_at DEFAULT GETDATE()
+);
+GO
+
+-- 5b. Bảng ContestProblems (bài tập gắn vào kỳ thi)
+IF OBJECT_ID('ContestProblems', 'U') IS NULL
+CREATE TABLE ContestProblems (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    contest_id INT NOT NULL FOREIGN KEY REFERENCES Contests(id) ON DELETE CASCADE,
+    problem_id INT NOT NULL FOREIGN KEY REFERENCES Problems(id),
+    label NVARCHAR(10) NOT NULL,
+    points INT NOT NULL CONSTRAINT DF_ContestProblems_points DEFAULT 100,
+    order_index INT NOT NULL CONSTRAINT DF_ContestProblems_order_index DEFAULT 1,
+    CONSTRAINT UQ_ContestProblems_contest_problem UNIQUE (contest_id, problem_id),
+    CONSTRAINT UQ_ContestProblems_contest_label UNIQUE (contest_id, label)
+);
+GO
+
+-- 5c. Bảng ContestRegistrations (đăng ký tham gia kỳ thi)
+IF OBJECT_ID('ContestRegistrations', 'U') IS NULL
+CREATE TABLE ContestRegistrations (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    contest_id INT NOT NULL FOREIGN KEY REFERENCES Contests(id) ON DELETE CASCADE,
+    user_id INT NOT NULL FOREIGN KEY REFERENCES Users(id),
+    registered_at DATETIME2 NOT NULL CONSTRAINT DF_ContestRegistrations_registered_at DEFAULT GETDATE(),
+    CONSTRAINT UQ_ContestRegistrations_contest_user UNIQUE (contest_id, user_id)
 );
 GO
 

@@ -9,7 +9,7 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --color-background: #ffffff;
+  --color-background: #f5f6f8;
   --color-foreground: #0f172a;
   --color-card: #ffffff;
   --color-card-foreground: #0f172a;
@@ -19,16 +19,24 @@
   --color-secondary-foreground: #0f172a;
   --color-muted: #f1f5f9;
   --color-muted-foreground: #64748b;
-  --color-border: #e2e8f0;
-  --color-input: #e2e8f0;
+  --color-border: #dfe3ea;
+  --color-input: #d4dae3;
   --color-ring: #1fa6a0;
-  --color-destructive: #e11d48;
+  --color-destructive: #dc2626;
+  --color-oj-link: #1958c1;
+  --color-oj-link-hover: #0645ad;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     color-scheme: light;
+    background-color: #f5f6f8;
+  }
+
+  body {
+    background-color: #f5f6f8;
+    color: #0f172a;
   }
 
   code,
@@ -39,4 +47,29 @@
     font-family: var(--font-mono);
     font-variant-ligatures: contextual;
   }
+}
+
+.oj-panel {
+  border: 1px solid #dfe3ea;
+  background-color: #ffffff;
+  border-radius: 6px;
+}
+
+.oj-sidebox-title {
+  border-bottom: 1px solid #dfe3ea;
+  background-color: #f8fafc;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.oj-link {
+  color: #1958c1;
+  text-decoration: none;
+}
+
+.oj-link:hover {
+  color: #0645ad;
+  text-decoration: underline;
 }

@@ -382,3 +382,83 @@ def test_manage_problems_and_testcases_rbac_and_lifecycle(
     del_prob = client.delete(f"/api/problems/{new_pid}", headers=admin_headers)
     assert del_prob.status_code == 200
     assert client.get(f"/api/problems/{new_pid}", headers=admin_headers).status_code == 404
+
+
+def test_problems_ac_stats_personal_status_filter_and_sort(
+    client: TestClient, db_session: Session
+) -> None:
+    from sqlalchemy import select
+    from app.models.submission import Submission
+
+    ids = _seed_problems(db_session)
+    test_settings = get_test_settings()
+    student = db_session.get(User, ids["student_id"])
+    admin = db_session.get(User, ids["admin_id"])
+    assert student is not None and admin is not None
+
+    p1 = db_session.scalar(select(Problem).where(Problem.code == "APLUSB"))
+    p2 = db_session.scalar(select(Problem).where(Problem.code == "TWOSUM"))
+    p3 = db_session.scalar(select(Problem).where(Problem.code == "SHORTPATH"))
+    assert p1 is not None and p2 is not None and p3 is not None
+
+    # APLUSB: 2 users AC (student + admin), 3 submissions (2 AC, 1 WA) => ac_rate 66.7, accepted_count 2
+    # TWOSUM: 0 users AC, 1 submission (student WA) => ac_rate 0.0, accepted_count 0, student=ATTEMPTED
+    # SHORTPATH: 0 submissions => ac_rate 0.0, accepted_count 0, student=UNTRIED
+    db_session.add_all(
+        [
+            Submission(user_id=student.id, problem_id=p1.id, language="python", source_code="print(1)", status="Completed", verdict="WA"),
+            Submission(user_id=student.id, problem_id=p1.id, language="python", source_code="print(2)", status="Completed", verdict="AC"),
+            Submission(user_id=admin.id, problem_id=p1.id, language="cpp", source_code="int main(){}", status="Completed", verdict="AC"),
+            Submission(user_id=student.id, problem_id=p2.id, language="python", source_code="pass", status="Completed", verdict="WA"),
+        ]
+    )
+    db_session.commit()
+
+    # Anonymous sees stats but user_status is None
+    anon_res = client.get("/api/problems")
+    assert anon_res.status_code == 200
+    by_code_anon = {i["code"]: i for i in anon_res.json()["items"]}
+    assert by_code_anon["APLUSB"]["accepted_count"] == 2
+    assert by_code_anon["APLUSB"]["submission_count"] == 3
+    assert by_code_anon["APLUSB"]["acceptance_rate"] == 66.7
+    assert by_code_anon["APLUSB"]["user_status"] is None
+    assert by_code_anon["SHORTPATH"]["submission_count"] == 0
+    assert by_code_anon["SHORTPATH"]["acceptance_rate"] == 0.0
+
+    # Authenticated sees personal status
+    student_headers = {
+        "Authorization": f"Bearer {create_access_token(user=student, settings=test_settings)}"
+    }
+    auth_res = client.get("/api/problems", headers=student_headers)
+    assert auth_res.status_code == 200
+    by_code_auth = {i["code"]: i for i in auth_res.json()["items"]}
+    assert by_code_auth["APLUSB"]["user_status"] == "AC"
+    assert by_code_auth["TWOSUM"]["user_status"] == "ATTEMPTED"
+    assert by_code_auth["SHORTPATH"]["user_status"] == "UNTRIED"
+
+    # Status filters
+    solved = client.get("/api/problems", params={"status_filter": "SOLVED"}, headers=student_headers)
+    assert [i["code"] for i in solved.json()["items"]] == ["APLUSB"]
+
+    attempted = client.get("/api/problems", params={"status_filter": "ATTEMPTED"}, headers=student_headers)
+    assert [i["code"] for i in attempted.json()["items"]] == ["TWOSUM"]
+
+    unsolved = client.get("/api/problems", params={"status_filter": "UNSOLVED"}, headers=student_headers)
+    assert [i["code"] for i in unsolved.json()["items"]] == ["TWOSUM", "SHORTPATH"]
+
+    # Sorting
+    by_ac_rate = client.get("/api/problems", params={"sort_by": "ac_rate", "sort_order": "desc"})
+    assert [i["code"] for i in by_ac_rate.json()["items"]][0] == "APLUSB"
+
+    by_diff_desc = client.get("/api/problems", params={"sort_by": "difficulty", "sort_order": "desc"})
+    assert [i["code"] for i in by_diff_desc.json()["items"]] == ["SHORTPATH", "TWOSUM", "APLUSB"]
+
+    by_code_asc = client.get("/api/problems", params={"sort_by": "code", "sort_order": "asc"})
+    assert [i["code"] for i in by_code_asc.json()["items"]] == ["APLUSB", "SHORTPATH", "TWOSUM"]
+
+    # Detail endpoint also returns stats + personal status
+    detail = client.get("/api/problems/APLUSB", headers=student_headers)
+    assert detail.status_code == 200
+    assert detail.json()["accepted_count"] == 2
+    assert detail.json()["acceptance_rate"] == 66.7
+    assert detail.json()["user_status"] == "AC"

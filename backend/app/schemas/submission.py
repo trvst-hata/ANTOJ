@@ -14,6 +14,9 @@ class SubmissionCreateRequest(BaseModel):
     """Payload accepted by POST /api/submissions."""
 
     problem_id: int = Field(..., gt=0, description="Target problem ID in SQL Server.")
+    contest_id: int | None = Field(
+        default=None, gt=0, description="Optional contest ID if submitting inside a contest."
+    )
     language: SupportedLanguage = Field(
         ..., description="Submission language ('cpp' or 'python')."
     )
@@ -35,6 +38,7 @@ class SubmissionCreateResponse(BaseModel):
     submission_id: int
     user_id: int
     problem_id: int
+    contest_id: int | None = None
     language: SupportedLanguage
     status: str
     verdict: SubmissionVerdict | None = None

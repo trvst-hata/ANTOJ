@@ -1,4 +1,9 @@
 export type ProblemDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
+export type MyProblemStatus = 'AC' | 'ATTEMPTED' | 'NONE';
+export type MyStatusFilter = 'all' | 'AC' | 'ATTEMPTED' | 'NONE';
+export type ProblemSortBy = 'code' | 'difficulty' | 'solved_count' | 'ac_rate';
+export type SortDirection = 'asc' | 'desc';
+
 export type SupportedLanguage = 'cpp' | 'python';
 export type SubmissionStatus = 'Pending' | 'Judging' | 'Completed' | 'Failed';
 export type JudgeVerdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
@@ -13,6 +18,10 @@ export interface ProblemSummary {
   is_public: boolean;
   contest_id?: number | null;
   created_at: string;
+  my_status: MyProblemStatus;
+  solved_count: number;
+  submission_count: number;
+  ac_rate: number;
 }
 
 export interface ProblemListResponse {
@@ -26,6 +35,9 @@ export interface ProblemListResponse {
 export interface ProblemQueryParams {
   search?: string;
   difficulty?: ProblemDifficulty | 'ALL';
+  my_status?: MyStatusFilter;
+  sort_by?: ProblemSortBy;
+  sort_dir?: SortDirection;
   page?: number;
   page_size?: number;
 }

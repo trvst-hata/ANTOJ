@@ -17,12 +17,15 @@ from app.models.problem import Problem
 from app.models.test_case import TestCase
 from app.models.user import User
 from app.schemas.problem import (
+    MyStatusFilter,
     ProblemCreateRequest,
     ProblemDetailResponse,
     ProblemDifficulty,
     ProblemListResponse,
     ProblemManageResponse,
+    ProblemSortBy,
     ProblemUpdateRequest,
+    SortDirection,
     TestCaseManageResponse,
     TestCaseUploadResponse,
 )
@@ -215,17 +218,25 @@ def _extract_io_pairs(files: list[UploadFile]) -> list[tuple[str, str, str]]:
 def read_problems(
     search: str | None = Query(default=None, max_length=100),
     difficulty: ProblemDifficulty | None = Query(default=None),
+    my_status: MyStatusFilter | None = Query(default=None),
+    sort_by: ProblemSortBy = Query(default="code"),
+    sort_dir: SortDirection = Query(default="asc"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_bearer_user),
 ) -> ProblemListResponse:
-    """Return paginated public problems filtered by keyword and difficulty."""
+    """Return paginated public problems with stats, personal status, filtering, and sorting."""
     return list_public_problems(
         db,
         search=search,
         difficulty=difficulty,
+        my_status=my_status,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
         page=page,
         page_size=page_size,
+        current_user=current_user,
     )
 
 

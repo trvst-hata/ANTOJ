@@ -27,7 +27,7 @@ export function TopBar() {
 
   const navLinkClass = (active: boolean) =>
     cn(
-      'relative flex h-12 shrink-0 items-center whitespace-nowrap px-3 text-sm font-medium transition-colors',
+      'relative flex h-12 shrink-0 items-center whitespace-nowrap px-2.5 text-[13px] font-medium transition-colors',
       active
         ? 'text-[#0f766e] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-[#1fa6a0]'
         : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
@@ -36,7 +36,7 @@ export function TopBar() {
   return (
     <header className="sticky top-0 z-30 h-12 shrink-0 border-b border-[#dfe3ea] bg-white">
       <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
             to="/home"
             title="Trang chủ"
@@ -63,7 +63,7 @@ export function TopBar() {
             </Link>
 
             <Link to="/courses" className={navLinkClass(isCoursesActive)}>
-              Khóa học & Quiz
+              Khóa học
             </Link>
 
             <Link to="/orgs" className={navLinkClass(isOrgsActive)}>
@@ -83,7 +83,7 @@ export function TopBar() {
                 to="/submissions"
                 className={navLinkClass(isSubmissionsActive)}
               >
-                Lịch sử nộp bài
+                Bài nộp
               </Link>
             )}
 
@@ -92,13 +92,14 @@ export function TopBar() {
                 to="/admin/problems"
                 className={navLinkClass(isAdminProblemsActive)}
               >
-                Quản lý đề bài
+                QL đề bài
               </Link>
             )}
 
             {status === 'authenticated' && canManageUsers && (
               <Link
                 to="/admin/users"
+                title="Quản lý tài khoản & phân quyền"
                 className={navLinkClass(isAdminUsersActive)}
               >
                 Quản trị
@@ -131,8 +132,8 @@ export function TopBar() {
                 >
                   {user.rating ?? 0}
                 </span>
-                <span className="text-slate-300">·</span>
-                <span className="text-[11px] uppercase text-[#0f766e]">
+                <span className="hidden text-slate-300 xl:inline">·</span>
+                <span className="hidden text-[11px] uppercase text-[#0f766e] xl:inline">
                   {user.role}
                 </span>
               </Link>

@@ -108,6 +108,9 @@ class UserResponse(BaseModel):
     username: str
     email: str
     role: str
+    rating: int = 1200
+    max_rating: int = 1200
+    contests_rated: int = 0
     created_at: datetime
 
 

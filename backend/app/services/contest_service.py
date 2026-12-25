@@ -140,6 +140,12 @@ def _build_contest_summary(
         org_name=org_name,
         org_code=org_code,
         can_manage=can_manage,
+        is_rated=bool(contest.is_rated),
+        rating_calculated_at=(
+            as_utc_aware(contest.rating_calculated_at)
+            if contest.rating_calculated_at is not None
+            else None
+        ),
         created_by=contest.created_by,
         created_at=as_utc_aware(contest.created_at),
     )

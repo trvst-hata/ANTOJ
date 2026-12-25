@@ -28,6 +28,8 @@ export interface ContestSummary {
   org_name?: string | null;
   org_code?: string | null;
   can_manage?: boolean;
+  is_rated?: boolean;
+  rating_calculated_at?: string | null;
   created_by?: number | null;
   created_at: string;
 }

@@ -33,8 +33,11 @@ import {
   registerContest,
   removeContestProblem,
 } from '@/services/contestService';
+import { calculateContestRatings } from '@/services/ratingService';
 import type { ContestDetail, ContestStandingsResponse } from '@/types/contest';
+import type { ContestRatingCalculateResponse } from '@/types/rating';
 import { formatDateShortVi, parseUtcDate } from '@/utils/ojFormat';
+import { getRatingTierMeta } from '@/utils/ratingTier';
 
 export function ContestDetailPage() {
   const { contestId } = useParams();
@@ -61,6 +64,9 @@ export function ContestDetailPage() {
   const [attachLabel, setAttachLabel] = useState('A');
   const [attachPoints, setAttachPoints] = useState('100');
   const [attaching, setAttaching] = useState(false);
+  const [calculatingRatings, setCalculatingRatings] = useState(false);
+  const [ratingResult, setRatingResult] =
+    useState<ContestRatingCalculateResponse | null>(null);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     if (!contestId) return;
@@ -129,6 +135,32 @@ export function ContestDetailPage() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [contest]);
+
+  async function handleCalculateRatings() {
+    if (!contest) return;
+    setCalculatingRatings(true);
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    try {
+      const res = await calculateContestRatings(
+        contest.id,
+        Boolean(contest.rating_calculated_at),
+      );
+      setRatingResult(res);
+      setFeedbackMessage(
+        `Đã tính Rating cho ${res.updated_count} thí sinh.`,
+      );
+      await loadData();
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Không thể tính Rating cho kỳ thi này.',
+      );
+    } finally {
+      setCalculatingRatings(false);
+    }
+  }
 
   async function handleRegister() {
     if (!contest) return;
@@ -290,6 +322,14 @@ export function ContestDetailPage() {
                   className="whitespace-nowrap border-[#1fa6a0]/40 bg-[#1fa6a0]/10 text-[#0f766e]"
                 >
                   Kỳ thi nội bộ nhóm
+                </Badge>
+              )}
+              {contest.is_rated !== false && (
+                <Badge
+                  variant="outline"
+                  className="whitespace-nowrap border-blue-200 bg-blue-50 text-blue-700"
+                >
+                  Rated
                 </Badge>
               )}
               {isEnded ? (
@@ -588,6 +628,76 @@ export function ContestDetailPage() {
               </div>
             </dl>
           </div>
+
+          {ratingResult && (
+            <div className="oj-panel overflow-hidden">
+              <div className="oj-sidebox-title">
+                Kết quả cập nhật Rating ({ratingResult.updated_count})
+              </div>
+              <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto text-xs">
+                {ratingResult.changes.map((ch) => (
+                  <div
+                    key={ch.user_id}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2"
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className="mr-1 font-mono text-slate-400">#{ch.rank}</span>
+                      <Link
+                        to={`/users/${ch.username}`}
+                        className={`font-semibold hover:underline ${
+                          getRatingTierMeta(ch.new_rating).textClass
+                        }`}
+                      >
+                        {ch.username}
+                      </Link>
+                    </div>
+                    <div className="shrink-0 font-mono">
+                      <span className="text-slate-500">{ch.old_rating}→</span>
+                      <span className={`font-bold ${getRatingTierMeta(ch.new_rating).textClass}`}>
+                        {ch.new_rating}
+                      </span>
+                      <span
+                        className={`ml-1 font-bold ${
+                          ch.delta >= 0 ? 'text-emerald-600' : 'text-red-600'
+                        }`}
+                      >
+                        ({ch.delta >= 0 ? `+${ch.delta}` : ch.delta})
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {canManage && isEnded && contest.is_rated !== false && (
+            <div className="oj-panel overflow-hidden">
+              <div className="oj-sidebox-title">Cập nhật Rating (Elo)</div>
+              <div className="space-y-2 p-3.5 text-xs">
+                {contest.rating_calculated_at && (
+                  <p className="text-slate-500">
+                    Đã tính lúc {formatDateShortVi(contest.rating_calculated_at)}
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 w-full bg-[#0f766e] text-xs text-white hover:bg-[#0d655e]"
+                  disabled={calculatingRatings}
+                  onClick={() => void handleCalculateRatings()}
+                >
+                  <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {calculatingRatings
+                      ? 'Đang tính Rating...'
+                      : contest.rating_calculated_at
+                        ? 'Tính lại Rating'
+                        : 'Tính Rating kỳ thi'}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          )}
 
           {canManage && (
             <div className="oj-panel overflow-hidden">

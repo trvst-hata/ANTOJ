@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
+import { getRatingTierMeta } from '@/utils/ratingTier';
 
 export function TopBar() {
   const { status, user, logout } = useAuth();
@@ -12,6 +13,7 @@ export function TopBar() {
   const isContestsActive = location.pathname.startsWith('/contests');
   const isCoursesActive = location.pathname.startsWith('/courses');
   const isOrgsActive = location.pathname.startsWith('/orgs');
+  const isRatingsActive = location.pathname.startsWith('/ratings');
   const isStatusActive = location.pathname.startsWith('/status');
   const isSubmissionsActive = location.pathname.startsWith('/submissions');
   const isAdminProblemsActive = location.pathname.startsWith('/admin/problems');
@@ -68,6 +70,10 @@ export function TopBar() {
               Nhóm
             </Link>
 
+            <Link to="/ratings" className={navLinkClass(isRatingsActive)}>
+              Xếp hạng
+            </Link>
+
             <Link to="/status" className={navLinkClass(isStatusActive)}>
               Trạng thái
             </Link>
@@ -104,15 +110,32 @@ export function TopBar() {
         <div className="flex shrink-0 items-center gap-2">
           {status === 'authenticated' && user ? (
             <>
-              <span className="hidden items-center gap-1.5 whitespace-nowrap rounded border border-[#dfe3ea] bg-slate-50 px-2 py-0.5 font-mono text-xs text-slate-700 sm:inline-flex">
-                <span className="font-semibold text-slate-900">
+              <Link
+                to={`/users/${user.username}`}
+                className="hidden items-center gap-1.5 whitespace-nowrap rounded border border-[#dfe3ea] bg-slate-50 px-2.5 py-0.5 font-mono text-xs text-slate-700 hover:border-[#1fa6a0] sm:inline-flex"
+              >
+                <span
+                  className={cn(
+                    'font-semibold',
+                    getRatingTierMeta(user.rating ?? 1200).textClass,
+                  )}
+                >
                   {user.username}
                 </span>
-                <span className="text-slate-400">·</span>
+                <span className="text-slate-300">·</span>
+                <span
+                  className={cn(
+                    'font-bold tabular-nums',
+                    getRatingTierMeta(user.rating ?? 1200).textClass,
+                  )}
+                >
+                  {user.rating ?? 1200}
+                </span>
+                <span className="text-slate-300">·</span>
                 <span className="text-[11px] uppercase text-[#0f766e]">
                   {user.role}
                 </span>
-              </span>
+              </Link>
               <Button
                 type="button"
                 variant="outline"

@@ -16,6 +16,7 @@ import { LearningPage } from './pages/LearningPage';
 import { OrgDetailPage } from './pages/OrgDetailPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
+import { RatingsPage } from './pages/RatingsPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
@@ -70,6 +71,7 @@ function AppRoutes() {
       <Route path="/status" element={<SystemStatusPage />} />
       <Route path="/orgs" element={<CoursesPage />} />
       <Route path="/orgs/:orgId" element={<OrgDetailPage />} />
+      <Route path="/ratings" element={<RatingsPage />} />
       <Route path="/courses" element={<LearningPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />

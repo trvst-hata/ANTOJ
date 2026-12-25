@@ -68,6 +68,8 @@ class ContestSummaryResponse(BaseModel):
     org_name: str | None = None
     org_code: str | None = None
     can_manage: bool = False
+    is_rated: bool = True
+    rating_calculated_at: datetime | None = None
     created_by: int | None = None
     created_at: datetime
 

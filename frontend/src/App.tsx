@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import ForgotPasswordPage from './app/auth/forgot-password';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import LoginPage from './app/auth/login';
 import RegisterPage from './app/auth/register';
 import { AuthSkeleton } from './components/AuthSkeleton';

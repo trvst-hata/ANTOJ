@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models."""
 
+from app.models.comment import ProblemComment
 from app.models.contest import Contest, ContestProblem, ContestRegistration
 from app.models.problem import Problem
 from app.models.submission import Submission
@@ -11,6 +12,7 @@ from app.models.user import User
 __all__ = [
     "User",
     "Problem",
+    "ProblemComment",
     "Tag",
     "problem_tags",
     "Contest",

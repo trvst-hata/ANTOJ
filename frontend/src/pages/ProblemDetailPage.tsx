@@ -1,3 +1,4 @@
+import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import {
@@ -13,6 +14,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { TagBadge } from '@/components/TagBadge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -554,6 +556,13 @@ export function ProblemDetailPage() {
             <h1 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
               {problem.title}
             </h1>
+            {problem.tags && problem.tags.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {problem.tags.map((tag) => (
+                  <TagBadge key={tag.id} tag={tag} />
+                ))}
+              </div>
+            )}
           </div>
 
           <dl className="grid grid-cols-2 divide-x divide-y divide-[#dfe3ea] border-b border-[#dfe3ea] bg-[#f8fafc] text-xs sm:grid-cols-4 sm:divide-y-0">
@@ -596,7 +605,7 @@ export function ProblemDetailPage() {
               <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Mô tả đề bài
               </h2>
-              <p className="whitespace-pre-wrap">{problem.description}</p>
+              <MarkdownRenderer content={problem.description} />
             </section>
 
             {problem.input_format && (

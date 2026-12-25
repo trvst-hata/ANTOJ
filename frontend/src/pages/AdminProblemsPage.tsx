@@ -1,4 +1,4 @@
-import MarkdownRenderer from "@/components/MarkdownRenderer";
+import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Eye,
@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { TagBadge } from '@/components/TagBadge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,12 +48,14 @@ import {
   updateProblem,
   uploadProblemTestCases,
 } from '@/services/problemService';
+import { fetchTags } from '@/services/tagService';
 import type {
   ProblemDifficulty,
   ProblemManageSummary,
   ProblemVisibilityFilter,
   TestCaseManageItem,
 } from '@/types/problem';
+import type { Tag } from '@/types/tag';
 
 const PAGE_SIZE = 10;
 
@@ -118,6 +121,9 @@ export function AdminProblemsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
+  const [allTags, setAllTags] = useState<Tag[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+
   const [editingProblemId, setEditingProblemId] = useState<number | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [form, setForm] = useState<ProblemFormState>(INITIAL_FORM);
@@ -134,6 +140,20 @@ export function AdminProblemsPage() {
   const [uploading, setUploading] = useState(false);
   const [busyTcId, setBusyTcId] = useState<number | null>(null);
   const [deletingProblemId, setDeletingProblemId] = useState<number | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTags(controller.signal)
+      .then((tags) => {
+        if (!controller.signal.aborted) {
+          setAllTags(tags);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua lỗi tải tag phụ để không chặn trang quản lý
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -235,9 +255,16 @@ export function AdminProblemsPage() {
     );
   }
 
+  function toggleTagId(id: number) {
+    setSelectedTagIds((prev) =>
+      prev.includes(id) ? prev.filter((tid) => tid !== id) : [...prev, id],
+    );
+  }
+
   function openCreateForm() {
     setEditingProblemId(null);
     setForm(INITIAL_FORM);
+    setSelectedTagIds([]);
     setFormError(null);
     setFeedbackMessage(null);
     setIsFormOpen(true);
@@ -263,6 +290,7 @@ export function AdminProblemsPage() {
         output_format: detail.output_format ?? '',
         constraints: detail.constraints ?? '',
       });
+      setSelectedTagIds(detail.tags?.map((t) => t.id) ?? []);
     } catch (error: unknown) {
       setFormError(
         error instanceof Error
@@ -317,6 +345,7 @@ export function AdminProblemsPage() {
       input_format: form.input_format.trim() || null,
       output_format: form.output_format.trim() || null,
       constraints: form.constraints.trim() || null,
+      tag_ids: selectedTagIds,
     };
 
     setFormSaving(true);
@@ -338,6 +367,7 @@ export function AdminProblemsPage() {
                   time_limit_ms: updated.time_limit_ms,
                   memory_limit_mb: updated.memory_limit_mb,
                   is_public: updated.is_public,
+                  tags: updated.tags,
                 }
               : null,
           );
@@ -346,6 +376,7 @@ export function AdminProblemsPage() {
       setIsFormOpen(false);
       setEditingProblemId(null);
       setForm(INITIAL_FORM);
+      setSelectedTagIds([]);
       setRefreshNonce((n) => n + 1);
     } catch (error: unknown) {
       setFormError(
@@ -569,6 +600,37 @@ export function AdminProblemsPage() {
                   </div>
                 </div>
 
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label>Chủ đề / Tag ({selectedTagIds.length} đã chọn)</Label>
+                    {selectedTagIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTagIds([])}
+                        className="text-xs font-medium text-blue-600 hover:underline"
+                      >
+                        Bỏ chọn tất cả
+                      </button>
+                    )}
+                  </div>
+                  {allTags.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      Chưa có Tag nào trong hệ thống.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 rounded-md border border-[#dfe3ea] bg-slate-50/60 p-2.5">
+                      {allTags.map((tag) => (
+                        <TagBadge
+                          key={tag.id}
+                          tag={tag}
+                          active={selectedTagIds.includes(tag.id)}
+                          onClick={() => toggleTagId(tag.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="problem-tl">Giới hạn thời gian (ms)</Label>
@@ -610,16 +672,27 @@ export function AdminProblemsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="problem-desc">Nội dung đề bài *</Label>
-                  <Textarea
-                    id="problem-desc"
-                    rows={5}
-                    placeholder="Mô tả yêu cầu bài toán..."
-                    value={form.description}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, description: e.target.value }))
-                    }
-                  />
+                  <Label htmlFor="problem-desc">
+                    Nội dung đề bài (Markdown &amp; LaTeX) *
+                  </Label>
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <Textarea
+                      id="problem-desc"
+                      rows={8}
+                      className="font-mono text-sm"
+                      placeholder="Mô tả yêu cầu bài toán (hỗ trợ Markdown & LaTeX $...$ / $$...$$)..."
+                      value={form.description}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, description: e.target.value }))
+                      }
+                    />
+                    <div className="max-h-[320px] overflow-y-auto rounded-md border border-[#dfe3ea] bg-slate-50/70 p-3">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Xem trước đề bài
+                      </p>
+                      <MarkdownRenderer content={form.description} />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -665,6 +738,7 @@ export function AdminProblemsPage() {
                     onClick={() => {
                       setIsFormOpen(false);
                       setEditingProblemId(null);
+                      setSelectedTagIds([]);
                       setFormError(null);
                     }}
                     disabled={formSaving}
@@ -780,12 +854,21 @@ export function AdminProblemsPage() {
                           {item.code}
                         </TableCell>
                         <TableCell className="px-3 py-2.5 font-medium text-slate-900">
-                          <Link
-                            to={`/problems/${encodeURIComponent(item.code)}`}
-                            className="oj-link"
-                          >
-                            {item.title}
-                          </Link>
+                          <div>
+                            <Link
+                              to={`/problems/${encodeURIComponent(item.code)}`}
+                              className="oj-link"
+                            >
+                              {item.title}
+                            </Link>
+                            {item.tags && item.tags.length > 0 && (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {item.tags.map((tag) => (
+                                  <TagBadge key={tag.id} tag={tag} />
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-3 py-2.5">
                           <Badge variant={diffMeta.variant} className="whitespace-nowrap">
@@ -1027,18 +1110,3 @@ export function AdminProblemsPage() {
     </main>
   );
 }
-<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-  <textarea
-    value={description}
-    onChange={(e) => setDescription(e.target.value)}
-    rows={10}
-    placeholder="Nhập nội dung đề bài (hỗ trợ Markdown & LaTeX $...$ / $$...$$)"
-    className="w-full rounded-md border border-zinc-300 bg-transparent p-3 font-mono text-sm dark:border-zinc-600"
-  />
-  <div className="max-h-[320px] overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-900">
-    <p className="mb-2 text-xs font-semibold uppercase text-zinc-500">
-      Xem trước đề bài
-    </p>
-    <MarkdownRenderer content={description} />
-  </div>
-</div>

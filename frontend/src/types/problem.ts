@@ -1,3 +1,5 @@
+import type { Tag } from './tag';
+
 export type ProblemDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 export type ProblemVisibilityFilter = 'ALL' | 'PUBLIC' | 'HIDDEN';
 export type UserProblemStatus = 'AC' | 'ATTEMPTED' | 'UNTRIED';
@@ -66,6 +68,7 @@ export interface ProblemSummary {
   submission_count?: number;
   acceptance_rate?: number;
   user_status?: UserProblemStatus | null;
+  tags?: Tag[];
 }
 
 export interface ProblemListResponse {
@@ -80,6 +83,7 @@ export interface ProblemQueryParams {
   search?: string;
   difficulty?: ProblemDifficulty | 'ALL';
   status_filter?: ProblemStatusFilter;
+  tags?: string[];
   sort_by?: ProblemSortBy;
   sort_order?: SortOrder;
   page?: number;
@@ -135,6 +139,7 @@ export interface ProblemCreatePayload {
   memory_limit_mb: number;
   is_public: boolean;
   contest_id?: number | null;
+  tag_ids?: number[];
 }
 
 export type ProblemUpdatePayload = Partial<ProblemCreatePayload>;

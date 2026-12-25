@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
+import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
@@ -65,6 +66,7 @@ function AppRoutes() {
       <Route path="/status" element={<SystemStatusPage />} />
       <Route path="/contests" element={<ContestsPage />} />
       <Route path="/contests/:contestId" element={<ContestDetailPage />} />
+      <Route path="/admin/problems" element={<AdminProblemsPage/>} />
       <Route
         path="/submissions"
         element={

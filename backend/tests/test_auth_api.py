@@ -341,3 +341,191 @@ def test_me_tampered_or_expired_token_returns_401(
         headers={"Authorization": f"Bearer {tampered_token}"},
     )
     assert tampered_res.status_code == 401
+
+
+def _make_google_client(
+    db_session: Session,
+    *,
+    google_client_id: str | None = "test-google-client-id",
+    google_client_secret: str | None = "test-google-client-secret",
+    google_redirect_uri: str | None = None,
+) -> tuple[TestClient, Settings]:
+    app = create_app()
+    google_settings = replace(
+        get_test_settings(),
+        google_client_id=google_client_id,
+        google_client_secret=google_client_secret,
+        google_redirect_uri=google_redirect_uri,
+    )
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_settings] = lambda: google_settings
+    return TestClient(app), google_settings
+
+
+def test_google_login_unconfigured_redirects_with_error(db_session: Session) -> None:
+    test_client, _ = _make_google_client(
+        db_session, google_client_id=None, google_client_secret=None
+    )
+    with test_client as c:
+        res = c.get(
+            "/api/auth/google/login",
+            headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "antoj.io.vn"},
+            follow_redirects=False,
+        )
+    assert res.status_code == 302
+    assert res.headers["location"] == "https://antoj.io.vn/login?google_error=not_configured"
+
+
+def test_google_login_configured_redirects_to_google_with_signed_state(
+    db_session: Session,
+) -> None:
+    from urllib.parse import parse_qs, urlparse
+    from app.services.auth_service import verify_google_oauth_state
+
+    test_client, google_settings = _make_google_client(db_session)
+    with test_client as c:
+        res = c.get(
+            "/api/auth/google/login",
+            headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "antoj.io.vn"},
+            follow_redirects=False,
+        )
+    assert res.status_code == 302
+    parsed = urlparse(res.headers["location"])
+    assert parsed.scheme == "https"
+    assert parsed.netloc == "accounts.google.com"
+    qs = parse_qs(parsed.query)
+    assert qs["client_id"] == ["test-google-client-id"]
+    assert qs["redirect_uri"] == ["https://antoj.io.vn/api/auth/google/callback"]
+    assert qs["response_type"] == ["code"]
+    assert qs["scope"] == ["openid email profile"]
+    state_claims = verify_google_oauth_state(qs["state"][0], google_settings)
+    assert state_claims["frontend_origin"] == "https://antoj.io.vn"
+    assert state_claims["redirect_uri"] == "https://antoj.io.vn/api/auth/google/callback"
+
+
+def test_google_callback_creates_new_user_and_issues_jwt(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.auth_service import create_google_oauth_state
+    import app.api.routes.auth as auth_routes
+
+    monkeypatch.setattr(
+        auth_routes,
+        "exchange_google_code_for_userinfo",
+        lambda **_: {"email": "New.Coder@gmail.com", "email_verified": True},
+    )
+
+    test_client, google_settings = _make_google_client(db_session)
+    state = create_google_oauth_state(
+        google_settings,
+        redirect_uri="https://antoj.io.vn/api/auth/google/callback",
+        frontend_origin="https://antoj.io.vn",
+    )
+    with test_client as c:
+        res = c.get(
+            "/api/auth/google/callback",
+            params={"code": "fake-code", "state": state},
+            follow_redirects=False,
+        )
+    assert res.status_code == 302
+    location = res.headers["location"]
+    assert location.startswith("https://antoj.io.vn/auth/google/callback#token=")
+    token = location.split("#token=", 1)[1]
+    claims = jwt.decode(token, TEST_JWT_SECRET, algorithms=["HS256"])
+    assert claims["email"] == "new.coder@gmail.com"
+    assert claims["role"] == "USER"
+
+    created = db_session.scalar(select(User).where(User.email == "new.coder@gmail.com"))
+    assert created is not None
+    assert created.role == "USER"
+
+
+def test_google_callback_existing_user_preserves_role(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.auth_service import create_google_oauth_state
+    import app.api.routes.auth as auth_routes
+
+    admin = User(
+        username="boss_admin",
+        email="boss@antoj.io.vn",
+        password_hash=hash_password("StrongPassword@123"),
+        role="SUPER_ADMIN",
+        is_active=True,
+    )
+    db_session.add(admin)
+    db_session.commit()
+
+    monkeypatch.setattr(
+        auth_routes,
+        "exchange_google_code_for_userinfo",
+        lambda **_: {"email": "boss@antoj.io.vn", "email_verified": True},
+    )
+
+    test_client, google_settings = _make_google_client(db_session)
+    state = create_google_oauth_state(
+        google_settings,
+        redirect_uri="https://antoj.io.vn/api/auth/google/callback",
+        frontend_origin="https://antoj.io.vn",
+    )
+    with test_client as c:
+        res = c.get(
+            "/api/auth/google/callback",
+            params={"code": "fake-code", "state": state},
+            follow_redirects=False,
+        )
+    assert res.status_code == 302
+    token = res.headers["location"].split("#token=", 1)[1]
+    claims = jwt.decode(token, TEST_JWT_SECRET, algorithms=["HS256"])
+    assert claims["role"] == "SUPER_ADMIN"
+
+
+def test_google_callback_disabled_user_and_invalid_state(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.auth_service import create_google_oauth_state
+    import app.api.routes.auth as auth_routes
+
+    disabled = User(
+        username="locked_user",
+        email="locked@antoj.io.vn",
+        password_hash=hash_password("StrongPassword@123"),
+        role="USER",
+        is_active=False,
+    )
+    db_session.add(disabled)
+    db_session.commit()
+
+    monkeypatch.setattr(
+        auth_routes,
+        "exchange_google_code_for_userinfo",
+        lambda **_: {"email": "locked@antoj.io.vn", "email_verified": True},
+    )
+
+    test_client, google_settings = _make_google_client(db_session)
+    state = create_google_oauth_state(
+        google_settings,
+        redirect_uri="https://antoj.io.vn/api/auth/google/callback",
+        frontend_origin="https://antoj.io.vn",
+    )
+    with test_client as c:
+        res_disabled = c.get(
+            "/api/auth/google/callback",
+            params={"code": "fake-code", "state": state},
+            follow_redirects=False,
+        )
+        res_bad_state = c.get(
+            "/api/auth/google/callback",
+            params={"code": "fake-code", "state": "invalid.state.token"},
+            headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "antoj.io.vn"},
+            follow_redirects=False,
+        )
+
+    assert res_disabled.status_code == 302
+    assert res_disabled.headers["location"] == "https://antoj.io.vn/login?google_error=account_disabled"
+    assert res_bad_state.status_code == 302
+    assert res_bad_state.headers["location"] == "https://antoj.io.vn/login?google_error=invalid_state"

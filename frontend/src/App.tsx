@@ -16,6 +16,7 @@ import { ProblemsPage } from './pages/ProblemsPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
+import { UserProfilePage } from './pages/UserProfilePage';
 
 function AppRoutes() {
   const { status } = useAuth();
@@ -87,6 +88,7 @@ function AppRoutes() {
           )
         }
       />
+      <Route path="/users/:username" element={<UserProfilePage />} />
       <Route
         path="/admin/problems"
         element={

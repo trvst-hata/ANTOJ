@@ -1,4 +1,4 @@
-"""Authentication endpoints: register, login, Google OAuth, and current user profile."""
+"""Authentication endpoints: register, login, Google OAuth, password reset, and profile."""
 
 from urllib.parse import urlencode, urlparse
 
@@ -7,10 +7,19 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import check_rate_limit
 from app.core.security import create_access_token, require_bearer_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    UserResponse,
+)
 from app.services.auth_service import (
     GOOGLE_AUTH_URL,
     authenticate_or_create_google_user,
@@ -19,6 +28,10 @@ from app.services.auth_service import (
     exchange_google_code_for_userinfo,
     register_user,
     verify_google_oauth_state,
+)
+from app.services.password_reset_service import (
+    request_password_reset,
+    reset_password,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -299,3 +312,50 @@ def refresh_token(
 def get_me(current_user: User = Depends(require_bearer_user)) -> User:
     """Return the profile of the user identified by the Bearer JWT."""
     return current_user
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Request a password reset email",
+)
+def forgot_password_endpoint(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    check_rate_limit(
+        f"forgot:ip:{client_ip}",
+        max_requests=5,
+        window_seconds=900,
+    )
+    check_rate_limit(
+        f"forgot:email:{payload.email.strip().lower()}",
+        max_requests=3,
+        window_seconds=900,
+    )
+    message = request_password_reset(db, payload.email)
+    return MessageResponse(message=message)
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Reset password using a one-time token",
+)
+def reset_password_endpoint(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    check_rate_limit(
+        f"reset:ip:{client_ip}",
+        max_requests=10,
+        window_seconds=900,
+    )
+    message = reset_password(db, payload.token, payload.new_password)
+    return MessageResponse(message=message)

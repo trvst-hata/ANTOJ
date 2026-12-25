@@ -12,6 +12,7 @@ from app.models.organization import (
     QuizAttempt,
     QuizQuestion,
 )
+from app.models.password_reset_token import PasswordResetToken
 from app.models.problem import Problem
 from app.models.rating import RatingHistory
 from app.models.submission import Submission
@@ -22,6 +23,7 @@ from app.models.user import User
 
 __all__ = [
     "User",
+    "PasswordResetToken",
     "Problem",
     "ProblemComment",
     "RatingHistory",

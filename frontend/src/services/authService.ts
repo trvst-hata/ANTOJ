@@ -15,6 +15,19 @@ import {
 } from '../utils/tokenStorage';
 import { apiRequest, ApiError, resolveApiUrl } from './api';
 
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  new_password: string;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
 function isTokenResponse(payload: unknown): payload is AuthTokenResponse {
   return (
     typeof payload === 'object' &&
@@ -101,6 +114,30 @@ export const authService = {
       kind: 'registered_only',
       user: fallbackUser,
     };
+  },
+
+  async forgotPassword(email: string): Promise<MessageResponse> {
+    return apiRequest<MessageResponse, ForgotPasswordPayload>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: { email: email.trim() },
+        skipAuthHeader: true,
+        skipUnauthorizedRedirect: true,
+      },
+    );
+  },
+
+  async resetPassword(token: string, newPassword: string): Promise<MessageResponse> {
+    return apiRequest<MessageResponse, ResetPasswordPayload>(
+      '/api/auth/reset-password',
+      {
+        method: 'POST',
+        body: { token: token.trim(), new_password: newPassword },
+        skipAuthHeader: true,
+        skipUnauthorizedRedirect: true,
+      },
+    );
   },
 
   async getMe(signal?: AbortSignal): Promise<User> {

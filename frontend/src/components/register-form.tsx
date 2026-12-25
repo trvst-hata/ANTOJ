@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
+import { authService } from '@/services/authService';
 import {
   formatAuthApiError,
   validateConfirmPassword,
@@ -332,6 +333,7 @@ export function RegisterForm({
                   variant="outline"
                   type="button"
                   disabled={submitting}
+                  onClick={() => window.location.assign(authService.getGoogleLoginUrl())}
                   className="w-full cursor-pointer transition-colors duration-150"
                 >
                   Đăng ký với Google

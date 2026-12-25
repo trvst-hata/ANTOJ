@@ -122,6 +122,35 @@ class JudgeWorkerUnitTests(unittest.TestCase):
         )
         self.assertEqual(verdict, "SKIPPED")
 
+    def test_process_job_publishes_realtime_events_on_failure(self) -> None:
+        class FakePubSubRedis:
+            def __init__(self) -> None:
+                self.published: list[tuple[str, str]] = []
+
+            def publish(self, channel: str, message: str) -> int:
+                self.published.append((channel, message))
+                return 1
+
+        sub_id = self._create_submission("python", "print(1)")
+
+        class FailingRunner(DockerSandboxRunner):
+            def judge(self, ctx):  # type: ignore[override]
+                raise RuntimeError("Simulated docker failure")
+
+        fake_redis = FakePubSubRedis()
+        verdict = process_job(
+            json.dumps({"submission_id": sub_id}),
+            self.SessionTesting,
+            FailingRunner(self.settings),
+            self.settings,
+            redis_client=fake_redis,  # type: ignore[arg-type]
+        )
+        self.assertEqual(verdict, "FAILED")
+        self.assertEqual(len(fake_redis.published), 2)
+        self.assertEqual(fake_redis.published[0][0], f"antoj:submission:{sub_id}:events")
+        self.assertEqual(json.loads(fake_redis.published[0][1])["status"], "Judging")
+        self.assertEqual(json.loads(fake_redis.published[1][1])["status"], "Failed")
+
     def test_live_docker_verdicts_cpp_and_python(self) -> None:
         if not _docker_sandbox_available(self.settings.sandbox_image):
             self.skipTest("Docker sandbox image not available in this environment")
@@ -195,6 +224,18 @@ class JudgeWorkerUnitTests(unittest.TestCase):
             ).all()
             self.assertEqual(len(results_ac), 3)
             self.assertTrue(all(r.status == "AC" for r in results_ac))
+            self.assertTrue(all(r.memory_kb is not None for r in results_ac))
+
+            s_ce = session.get(Submission, sub_ce)
+            assert s_ce is not None
+            self.assertEqual(s_ce.verdict, "CE")
+            self.assertIsNotNone(s_ce.compile_error)
+            self.assertIn("undeclared_var", s_ce.compile_error or "")
+
+            s_re = session.get(Submission, sub_re)
+            assert s_re is not None
+            self.assertEqual(s_re.verdict, "RE")
+            self.assertIsNotNone(s_re.compile_error)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@ import type {
   SubmissionListResponse,
   SubmissionQueryParams,
 } from '../types/problem';
-import { apiRequest } from './api';
+import { tokenStorage } from '../utils/tokenStorage';
+import { apiRequest, resolveApiUrl } from './api';
 
 export async function runCustomCode(
   payload: RunCodePayload,
@@ -62,4 +63,80 @@ export async function fetchSubmissionDetail(
     skipUnauthorizedRedirect: true,
     signal,
   });
+}
+
+export interface SubmissionStreamHandlers {
+  onOpen?: () => void;
+  onStatus: (detail: SubmissionDetail) => void;
+  onDone: (detail: SubmissionDetail) => void;
+  onTimeout?: () => void;
+  onError: () => void;
+}
+
+function parseStreamPayload(raw: string): SubmissionDetail | null {
+  try {
+    return JSON.parse(raw) as SubmissionDetail;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeSubmissionStream(
+  submissionId: number,
+  handlers: SubmissionStreamHandlers,
+): () => void {
+  if (typeof EventSource === 'undefined') {
+    handlers.onError();
+    return () => {};
+  }
+
+  let closed = false;
+  const token = tokenStorage.getToken();
+  const streamPath = token
+    ? `/api/submissions/${submissionId}/stream?token=${encodeURIComponent(token)}`
+    : `/api/submissions/${submissionId}/stream`;
+  const source = new EventSource(resolveApiUrl(streamPath));
+
+  const closeStream = () => {
+    if (closed) return;
+    closed = true;
+    source.close();
+  };
+
+  source.addEventListener('open', () => {
+    if (!closed) {
+      handlers.onOpen?.();
+    }
+  });
+
+  source.addEventListener('status', (event) => {
+    if (closed || !(event instanceof MessageEvent)) return;
+    const detail = parseStreamPayload(String(event.data));
+    if (detail) {
+      handlers.onStatus(detail);
+    }
+  });
+
+  source.addEventListener('done', (event) => {
+    if (closed || !(event instanceof MessageEvent)) return;
+    const detail = parseStreamPayload(String(event.data));
+    closeStream();
+    if (detail) {
+      handlers.onDone(detail);
+    }
+  });
+
+  source.addEventListener('timeout', () => {
+    if (closed) return;
+    closeStream();
+    handlers.onTimeout?.();
+  });
+
+  source.addEventListener('error', () => {
+    if (closed) return;
+    closeStream();
+    handlers.onError();
+  });
+
+  return closeStream;
 }

@@ -15,20 +15,22 @@ from app.api.routes.submissions import get_redis
 from app.core.config import Settings, get_settings
 from app.core.security import create_access_token
 from app.db.base import Base
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.main import create_app
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.submission_result import SubmissionResult
 from app.models.test_case import TestCase
 from app.models.user import User
+from app.services.submission_service import get_submission_detail, stream_submission_events
 
 
 class FakeRedis:
-    """Minimal in-memory Redis List stub for isolated API tests."""
+    """Minimal in-memory Redis List & Pub/Sub stub for isolated API tests."""
 
     def __init__(self, fail_on_push: bool = False) -> None:
         self.lists: dict[str, list[str]] = {}
+        self.published: list[tuple[str, str]] = []
         self.fail_on_push = fail_on_push
 
     def rpush(self, key: str, value: str) -> int:
@@ -37,6 +39,10 @@ class FakeRedis:
         bucket = self.lists.setdefault(key, [])
         bucket.append(value)
         return len(bucket)
+
+    def publish(self, channel: str, message: str) -> int:
+        self.published.append((channel, message))
+        return 1
 
     def lrange(self, key: str, start: int, end: int) -> list[str]:
         items = self.lists.get(key, [])
@@ -152,6 +158,7 @@ class SubmissionsApiTests(unittest.TestCase):
                 db.close()
 
         self.app.dependency_overrides[get_db] = override_db
+        self.app.dependency_overrides[get_session_factory] = lambda: self.SessionTesting
         self.app.dependency_overrides[get_redis] = lambda: self.fake_redis
         self.app.dependency_overrides[get_settings] = lambda: self.settings
 
@@ -432,6 +439,289 @@ class SubmissionsApiTests(unittest.TestCase):
         unauth_detail, _ = self.request("GET", f"/api/submissions/{sub_u1_id}")
         self.assertEqual(unauth_list, 401)
         self.assertEqual(unauth_detail, 401)
+
+    def test_submission_detail_returns_compile_error_and_per_case_memory_kb(self) -> None:
+        with self.SessionTesting() as db:
+            u1 = User(
+                username="ce_user",
+                email="ce_user@antoj.local",
+                password_hash="h",
+                role="STUDENT",
+            )
+            problem = Problem(
+                code="CE_PROB",
+                title="CE Problem",
+                description="Desc",
+                difficulty="EASY",
+                time_limit_ms=1000,
+                memory_limit_mb=128,
+                is_public=True,
+            )
+            db.add_all([u1, problem])
+            db.flush()
+            tc_sample = TestCase(
+                problem_id=problem.id,
+                input_data="1 2",
+                expected_output="3",
+                is_sample=True,
+                order_index=1,
+            )
+            tc_hidden = TestCase(
+                problem_id=problem.id,
+                input_data="secret",
+                expected_output="hidden",
+                is_sample=False,
+                order_index=2,
+            )
+            db.add_all([tc_sample, tc_hidden])
+            db.flush()
+
+            sub_ce = Submission(
+                user_id=u1.id,
+                problem_id=problem.id,
+                language="cpp",
+                source_code="int main(){ return oops; }",
+                status="Completed",
+                verdict="CE",
+                execution_time_ms=0,
+                memory_kb=0,
+                compile_error="error: 'oops' was not declared in this scope",
+            )
+            sub_ac = Submission(
+                user_id=u1.id,
+                problem_id=problem.id,
+                language="cpp",
+                source_code="int main(){ return 0; }",
+                status="Completed",
+                verdict="AC",
+                execution_time_ms=12,
+                memory_kb=2048,
+            )
+            db.add_all([sub_ce, sub_ac])
+            db.flush()
+
+            db.add_all(
+                [
+                    SubmissionResult(
+                        submission_id=sub_ac.id,
+                        test_case_id=tc_sample.id,
+                        status="AC",
+                        execution_time_ms=8,
+                        memory_kb=1024,
+                        actual_output="3",
+                    ),
+                    SubmissionResult(
+                        submission_id=sub_ac.id,
+                        test_case_id=tc_hidden.id,
+                        status="AC",
+                        execution_time_ms=12,
+                        memory_kb=2048,
+                        actual_output="hidden",
+                    ),
+                ]
+            )
+            db.commit()
+            token = create_access_token(user=u1, settings=self.settings)
+            ce_id, ac_id = sub_ce.id, sub_ac.id
+
+        headers = {"Authorization": f"Bearer {token}"}
+        ce_status, ce_body = self.request("GET", f"/api/submissions/{ce_id}", headers=headers)
+        self.assertEqual(ce_status, 200)
+        self.assertEqual(ce_body["verdict"], "CE")
+        self.assertIn("oops", ce_body["compile_error"])
+
+        ac_status, ac_body = self.request("GET", f"/api/submissions/{ac_id}", headers=headers)
+        self.assertEqual(ac_status, 200)
+        self.assertEqual(len(ac_body["test_results"]), 2)
+        tc1, tc2 = ac_body["test_results"]
+        self.assertEqual(tc1["memory_kb"], 1024)
+        self.assertEqual(tc2["memory_kb"], 2048)
+        self.assertIsNone(tc2["input_data"])
+        self.assertIsNone(tc2["expected_output"])
+        self.assertIsNone(tc2["actual_output"])
+    def test_stream_submission_not_found(self) -> None:
+        status_code, _ = self.request("GET", "/api/submissions/9999/stream")
+        self.assertEqual(status_code, 404)
+
+    def test_stream_completed_submission_emits_status_and_done_via_http(self) -> None:
+        with self.SessionTesting() as session:
+            sub = Submission(
+                user_id=1,
+                problem_id=1,
+                language="python",
+                source_code="print(3)",
+                status="Completed",
+                verdict="AC",
+                execution_time_ms=12,
+                memory_kb=1024,
+            )
+            session.add(sub)
+            session.commit()
+            sub_id = sub.id
+
+        async def _call_stream() -> tuple[int, str]:
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": f"/api/submissions/{sub_id}/stream",
+                "raw_path": f"/api/submissions/{sub_id}/stream".encode("ascii"),
+                "query_string": b"",
+                "headers": [(b"host", b"testserver")],
+                "client": ("127.0.0.1", 50000),
+                "server": ("testserver", 80),
+            }
+            status_code = 500
+            chunks: list[bytes] = []
+
+            async def receive() -> dict[str, Any]:
+                return {"type": "http.disconnect"}
+
+            async def send(message: dict[str, Any]) -> None:
+                nonlocal status_code
+                if message["type"] == "http.response.start":
+                    status_code = message["status"]
+                elif message["type"] == "http.response.body":
+                    chunks.append(message.get("body", b""))
+
+            await self.app(scope, receive, send)
+            return status_code, b"".join(chunks).decode("utf-8")
+
+        status_code, body = asyncio.run(_call_stream())
+        self.assertEqual(status_code, 200)
+        self.assertIn("event: status", body)
+        self.assertIn("event: done", body)
+        self.assertIn('"verdict":"AC"', body)
+
+    def test_stream_submission_events_tracks_pending_to_judging_to_completed(self) -> None:
+        with self.SessionTesting() as session:
+            sub = Submission(
+                user_id=1,
+                problem_id=1,
+                language="cpp",
+                source_code="int main(){}",
+                status="Pending",
+                verdict=None,
+            )
+            session.add(sub)
+            session.commit()
+            sub_id = sub.id
+            initial = get_submission_detail(db=session, submission_id=sub_id)
+
+        async def _collect_transitions() -> list[str]:
+            async def _simulate_worker() -> None:
+                await asyncio.sleep(0.03)
+                with self.SessionTesting() as db:
+                    row = db.get(Submission, sub_id)
+                    assert row is not None
+                    row.status = "Judging"
+                    db.commit()
+                await asyncio.sleep(0.03)
+                with self.SessionTesting() as db:
+                    row = db.get(Submission, sub_id)
+                    assert row is not None
+                    row.status = "Completed"
+                    row.verdict = "AC"
+                    row.execution_time_ms = 25
+                    row.memory_kb = 2048
+                    db.commit()
+
+            worker_task = asyncio.create_task(_simulate_worker())
+            frames: list[str] = []
+            async for frame in stream_submission_events(
+                submission_id=sub_id,
+                initial_detail=initial,
+                session_factory=self.SessionTesting,
+                redis_client=self.fake_redis,  # type: ignore[arg-type]
+                poll_interval_s=0.01,
+                max_wait_s=2.0,
+            ):
+                frames.append(frame)
+            await worker_task
+            return frames
+
+        frames = asyncio.run(_collect_transitions())
+        joined = "".join(frames)
+        self.assertIn('"status":"Pending"', joined)
+        self.assertIn('"status":"Judging"', joined)
+        self.assertIn('"status":"Completed"', joined)
+        self.assertIn('"verdict":"AC"', joined)
+        self.assertTrue(frames[-1].startswith("event: done"))
+
+    def test_stream_submission_auth_and_ownership_enforcement(self) -> None:
+        with self.SessionTesting() as session:
+            other_user = User(
+                username="sse_other",
+                email="sse_other@antoj.local",
+                password_hash="hashed",
+                role="STUDENT",
+            )
+            admin_user = User(
+                username="sse_admin",
+                email="sse_admin@antoj.local",
+                password_hash="hashed",
+                role="ADMIN",
+            )
+            session.add_all([other_user, admin_user])
+            session.flush()
+
+            sub = Submission(
+                user_id=1,
+                problem_id=1,
+                language="python",
+                source_code="print(3)",
+                status="Completed",
+                verdict="AC",
+                execution_time_ms=10,
+                memory_kb=1024,
+            )
+            session.add(sub)
+            session.commit()
+            sub_id = sub.id
+            other_id = other_user.id
+            admin_id = admin_user.id
+
+        self.settings = replace(self.settings, auth_dev_fallback_enabled=False)
+        owner_token = create_access_token(user_id=1, secret_key=self.settings.jwt_secret_key)
+        other_token = create_access_token(user_id=other_id, secret_key=self.settings.jwt_secret_key)
+        admin_token = create_access_token(user_id=admin_id, secret_key=self.settings.jwt_secret_key)
+
+        async def _check_stream_status(token: str | None) -> int:
+            status_code = 0
+            sent = False
+
+            async def receive() -> dict[str, Any]:
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                return {"type": "http.disconnect"}
+
+            async def send(message: dict[str, Any]) -> None:
+                nonlocal status_code
+                if message["type"] == "http.response.start":
+                    status_code = message["status"]
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": f"/api/submissions/{sub_id}/stream",
+                "raw_path": f"/api/submissions/{sub_id}/stream".encode("ascii"),
+                "query_string": f"token={token}".encode("ascii") if token else b"",
+                "headers": [],
+            }
+            await self.app(scope, receive, send)
+            return status_code
+
+        self.assertEqual(asyncio.run(_check_stream_status(None)), 401)
+        self.assertEqual(asyncio.run(_check_stream_status(other_token)), 403)
+        self.assertEqual(asyncio.run(_check_stream_status(owner_token)), 200)
+        self.assertEqual(asyncio.run(_check_stream_status(admin_token)), 200)
 
 
 if __name__ == "__main__":

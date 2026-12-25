@@ -14,6 +14,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import ProblemCommentsSection from '@/components/ProblemCommentsSection';
 import { TagBadge } from '@/components/TagBadge';
 import ProblemSubmissionsTabs from '@/components/ProblemSubmissionsTabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -952,6 +953,13 @@ export function ProblemDetailPage() {
           </div>
           <ProblemSubmissionsTabs problemId={problem.id} problemRef={problem.code} />
         </section>
+      </div>
+
+      <div className="oj-panel mt-4 p-5">
+        <ProblemCommentsSection
+          problemRef={problem.code}
+          isAuthenticated={authStatus === 'authenticated'}
+        />
       </div>
     </main>
   );

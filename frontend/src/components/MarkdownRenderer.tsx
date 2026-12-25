@@ -36,7 +36,7 @@ export default function MarkdownRenderer({
 
   return (
     <div
-      className={`markdown-body space-y-3 text-sm leading-relaxed text-zinc-800 dark:text-zinc-100 ${className}`}
+      className={`markdown-body space-y-3 text-sm leading-relaxed text-slate-800 dark:text-zinc-100 ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
@@ -44,15 +44,15 @@ export default function MarkdownRenderer({
         rehypePlugins={[[rehypeSanitize, sanitizeSchema], rehypeKatex]}
         components={{
           h1: ({ children }) => (
-            <h1 className="mt-4 border-b border-zinc-200 pb-1 text-xl font-bold dark:border-zinc-700">
+            <h1 className="mt-4 border-b border-zinc-200 pb-1 text-xl font-bold text-slate-900 dark:border-zinc-700 dark:text-zinc-100">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mt-4 text-lg font-semibold">{children}</h2>
+            <h2 className="mt-4 text-lg font-semibold text-slate-900 dark:text-zinc-100">{children}</h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mt-3 text-base font-semibold">{children}</h3>
+            <h3 className="mt-3 text-base font-semibold text-slate-900 dark:text-zinc-100">{children}</h3>
           ),
           p: ({ children }) => <p className="leading-7">{children}</p>,
           ul: ({ children }) => (
@@ -62,7 +62,7 @@ export default function MarkdownRenderer({
             <ol className="list-decimal space-y-1 pl-6">{children}</ol>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="border-l-4 border-blue-500 bg-zinc-50 py-1 pl-4 italic text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-300">
+            <blockquote className="border-l-4 border-[#1fa6a0] bg-slate-50 py-1.5 pl-4 pr-3 italic text-slate-700 dark:bg-zinc-800/60 dark:text-zinc-300">
               {children}
             </blockquote>
           ),
@@ -71,7 +71,7 @@ export default function MarkdownRenderer({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-blue-600 underline hover:text-blue-700 dark:text-blue-400"
+              className="text-[#0f766e] underline hover:text-[#0d655e] dark:text-teal-400"
             >
               {children}
             </a>
@@ -116,7 +116,7 @@ export default function MarkdownRenderer({
                 className={
                   isBlock
                     ? codeClass
-                    : "rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[0.9em] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
+                    : "rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                 }
               >
                 {children}

@@ -28,6 +28,7 @@ class ProblemSummaryResponse(BaseModel):
     memory_limit_mb: int
     is_public: bool
     contest_id: int | None = None
+    org_id: int | None = None
     created_at: datetime
     accepted_count: int = 0
     submission_count: int = 0

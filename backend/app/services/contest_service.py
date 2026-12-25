@@ -85,6 +85,34 @@ def _commit_or_409(db: Session, detail: str) -> None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
 
 
+def ensure_contest_manager(db: Session, contest_id: int, current_user: User) -> Contest:
+    """Allow global Admin/Setter on any contest, or Org OWNER/INSTRUCTOR on their org's contest."""
+    from app.services.organization_service import can_manage_org_by_id
+    from app.services.problem_service import can_manage_problems
+
+    contest = _get_contest_or_404(db, contest_id)
+    if can_manage_problems(current_user):
+        return contest
+    if contest.org_id is not None and can_manage_org_by_id(db, contest.org_id, current_user):
+        return contest
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Bạn không có quyền quản lý kỳ thi này.",
+    )
+
+
+def _ensure_org_contest_access(db: Session, contest: Contest, current_user: User | None) -> None:
+    if contest.org_id is None:
+        return
+    from app.services.organization_service import is_org_member
+
+    if not is_org_member(db, contest.org_id, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Kỳ thi nội bộ chỉ dành cho thành viên nhóm.",
+        )
+
+
 def _build_contest_summary(
     db: Session,
     contest: Contest,
@@ -93,6 +121,9 @@ def _build_contest_summary(
     problem_count: int,
     is_registered: bool,
     now: datetime,
+    can_manage: bool = False,
+    org_name: str | None = None,
+    org_code: str | None = None,
 ) -> ContestSummaryResponse:
     return ContestSummaryResponse(
         id=contest.id,
@@ -105,6 +136,10 @@ def _build_contest_summary(
         participant_count=participant_count,
         problem_count=problem_count,
         is_registered=is_registered,
+        org_id=contest.org_id,
+        org_name=org_name,
+        org_code=org_code,
+        can_manage=can_manage,
         created_by=contest.created_by,
         created_at=as_utc_aware(contest.created_at),
     )
@@ -114,12 +149,52 @@ def list_contests(
     db: Session,
     *,
     status_filter: str | None = None,
+    hide_org: bool = False,
     current_user: User | None = None,
 ) -> ContestListResponse:
+    from sqlalchemy import or_
+    from app.models.organization import Organization, OrganizationMember
+
     now = utc_now_naive()
-    contests = db.scalars(select(Contest).order_by(Contest.start_time.desc(), Contest.id.desc())).all()
+    stmt = select(Contest)
+    if current_user is not None and not hide_org:
+        member_org_ids = set(
+            db.scalars(
+                select(OrganizationMember.org_id).where(
+                    OrganizationMember.user_id == current_user.id
+                )
+            ).all()
+        )
+        owned_org_ids = set(
+            db.scalars(
+                select(Organization.id).where(
+                    Organization.created_by == current_user.id
+                )
+            ).all()
+        )
+        joined_org_ids = member_org_ids | owned_org_ids
+        if joined_org_ids:
+            stmt = stmt.where(
+                or_(Contest.org_id.is_(None), Contest.org_id.in_(joined_org_ids))
+            )
+        else:
+            stmt = stmt.where(Contest.org_id.is_(None))
+    else:
+        stmt = stmt.where(Contest.org_id.is_(None))
+
+    contests = db.scalars(stmt.order_by(Contest.start_time.desc(), Contest.id.desc())).all()
     if not contests:
         return ContestListResponse(items=[], total=0)
+
+    org_ids = {c.org_id for c in contests if c.org_id is not None}
+    org_meta: dict[int, tuple[str, str]] = {}
+    if org_ids:
+        for oid, oname, ocode in db.execute(
+            select(Organization.id, Organization.name, Organization.code).where(
+                Organization.id.in_(org_ids)
+            )
+        ).all():
+            org_meta[oid] = (oname, ocode)
 
     contest_ids = [c.id for c in contests]
 
@@ -151,6 +226,7 @@ def list_contests(
     normalized_filter = (status_filter or "ALL").strip().upper()
     items: list[ContestSummaryResponse] = []
     for contest in contests:
+        oname, ocode = org_meta.get(contest.org_id, (None, None)) if contest.org_id else (None, None)
         summary = _build_contest_summary(
             db,
             contest,
@@ -158,6 +234,8 @@ def list_contests(
             problem_count=int(prob_counts.get(contest.id, 0)),
             is_registered=contest.id in registered_ids,
             now=now,
+            org_name=oname,
+            org_code=ocode,
         )
         if normalized_filter != "ALL" and summary.status != normalized_filter:
             continue
@@ -172,7 +250,11 @@ def get_contest_detail(
     contest_id: int,
     current_user: User | None = None,
 ) -> ContestDetailResponse:
+    from app.services.organization_service import can_manage_org_by_id
+    from app.services.problem_service import can_manage_problems
+
     contest = _get_contest_or_404(db, contest_id)
+    _ensure_org_contest_access(db, contest, current_user)
     now = utc_now_naive()
 
     participant_count = int(
@@ -241,6 +323,20 @@ def get_contest_detail(
         for cp, problem in cp_rows
     ]
 
+    org_name: str | None = None
+    org_code: str | None = None
+    if contest.org_id is not None:
+        from app.models.organization import Organization
+
+        org_row = db.execute(
+            select(Organization.name, Organization.code).where(Organization.id == contest.org_id)
+        ).first()
+        if org_row is not None:
+            org_name, org_code = org_row[0], org_row[1]
+
+    can_manage = can_manage_problems(current_user) or (
+        contest.org_id is not None and can_manage_org_by_id(db, contest.org_id, current_user)
+    )
     summary = _build_contest_summary(
         db,
         contest,
@@ -248,6 +344,9 @@ def get_contest_detail(
         problem_count=len(problem_items),
         is_registered=is_registered,
         now=now,
+        can_manage=can_manage,
+        org_name=org_name,
+        org_code=org_code,
     )
     return ContestDetailResponse(**summary.model_dump(), problems=problem_items)
 
@@ -398,6 +497,18 @@ def attach_problem_to_contest(
             detail="Không tìm thấy bài tập để gán vào kỳ thi.",
         )
 
+    if contest.org_id is not None:
+        if not problem.is_public and problem.org_id != contest.org_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bài tập nội bộ này không thuộc nhóm của kỳ thi.",
+            )
+    elif not problem.is_public and problem.org_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không thể gắn bài tập nội bộ của nhóm vào kỳ thi chung.",
+        )
+
     cp = ContestProblem(
         contest_id=contest.id,
         problem_id=problem.id,
@@ -448,6 +559,7 @@ def register_contest(
     db: Session, *, contest_id: int, current_user: User
 ) -> ContestRegistrationResponse:
     contest = _get_contest_or_404(db, contest_id)
+    _ensure_org_contest_access(db, contest, current_user)
     c_status = compute_contest_status(contest.start_time, contest.end_time)
     if c_status == "ENDED":
         raise HTTPException(
@@ -480,9 +592,10 @@ def register_contest(
 
 
 def get_contest_standings(
-    db: Session, *, contest_id: int
+    db: Session, *, contest_id: int, current_user: User | None = None
 ) -> ContestStandingsResponse:
     contest = _get_contest_or_404(db, contest_id)
+    _ensure_org_contest_access(db, contest, current_user)
     c_status = compute_contest_status(contest.start_time, contest.end_time)
 
     cp_rows = db.scalars(

@@ -31,6 +31,8 @@ from app.schemas.submission import (
     SubmissionTestResultResponse,
 )
 from app.services.contest_service import compute_contest_status
+from app.services.organization_service import is_org_member
+from app.services.problem_service import can_access_problem
 from app.services.queue_service import (
     JudgeQueueProducer,
     publish_submission_event,
@@ -63,6 +65,12 @@ def create_submission(
             detail=f"Problem {payload.problem_id} not found.",
         )
 
+    if not can_access_problem(db, problem, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền nộp bài cho bài tập nội bộ này.",
+        )
+
     contest_id = payload.contest_id
     if contest_id is not None:
         contest = db.get(Contest, contest_id)
@@ -70,6 +78,11 @@ def create_submission(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Không tìm thấy kỳ thi id={contest_id}.",
+            )
+        if contest.org_id is not None and not is_org_member(db, contest.org_id, current_user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Kỳ thi nội bộ chỉ dành cho thành viên nhóm.",
             )
         assigned = db.scalar(
             select(ContestProblem.id).where(

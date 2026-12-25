@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, Code2, Trophy } from 'lucide-react';
+import { ArrowRight, Bell, BookOpen, Code2, Trophy, Users } from 'lucide-react';
 import { MOCK_ANNOUNCEMENTS, MOCK_STATS } from '../mocks/homeData';
 
 export function HomePage() {
@@ -8,7 +8,12 @@ export function HomePage() {
       {/* Banner chào mừng */}
       <section className="rounded-2xl border bg-card p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-3 max-w-xl">
-          <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary">
+            <img
+              src="/ant-logo.png"
+              alt="ANTOJ"
+              className="h-5 w-5 object-contain"
+            />
             ANT Online Judge
           </span>
           <h1 className="text-3xl font-bold tracking-tight">
@@ -30,6 +35,18 @@ export function HomePage() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border bg-secondary text-secondary-foreground text-sm font-medium hover:bg-secondary/80"
             >
               <Trophy className="w-4 h-4" /> Xem kỳ thi
+            </Link>
+            <Link
+              to="/courses"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#dfe3ea] bg-white text-slate-700 text-sm font-medium hover:bg-slate-50"
+            >
+              <BookOpen className="w-4 h-4 text-[#0f766e]" /> Khóa học & Quiz
+            </Link>
+            <Link
+              to="/orgs"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#dfe3ea] bg-white text-slate-700 text-sm font-medium hover:bg-slate-50"
+            >
+              <Users className="w-4 h-4 text-[#0f766e]" /> Nhóm
             </Link>
           </div>
         </div>

@@ -1,16 +1,21 @@
-"""Submission persistence and judge-queue orchestration."""
+"""Submission persistence, judge-queue orchestration, and real-time SSE streaming."""
 
+import asyncio
+from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 import math
+import time
+from typing import Any
 
 from fastapi import HTTPException, status
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.security import is_admin_role
+from app.models.contest import Contest, ContestProblem, ContestRegistration
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.submission_result import SubmissionResult
@@ -25,7 +30,12 @@ from app.schemas.submission import (
     SubmissionSummaryResponse,
     SubmissionTestResultResponse,
 )
-from app.services.queue_service import JudgeQueueProducer
+from app.services.contest_service import compute_contest_status
+from app.services.queue_service import (
+    JudgeQueueProducer,
+    publish_submission_event,
+    submission_events_channel,
+)
 
 
 def create_submission(
@@ -53,9 +63,52 @@ def create_submission(
             detail=f"Problem {payload.problem_id} not found.",
         )
 
+    contest_id = payload.contest_id
+    if contest_id is not None:
+        contest = db.get(Contest, contest_id)
+        if contest is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Không tìm thấy kỳ thi id={contest_id}.",
+            )
+        assigned = db.scalar(
+            select(ContestProblem.id).where(
+                ContestProblem.contest_id == contest_id,
+                ContestProblem.problem_id == problem.id,
+            )
+        )
+        if assigned is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bài tập này không thuộc kỳ thi được chọn.",
+            )
+        registered = db.scalar(
+            select(ContestRegistration.id).where(
+                ContestRegistration.contest_id == contest_id,
+                ContestRegistration.user_id == current_user.id,
+            )
+        )
+        if registered is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn cần đăng ký tham gia kỳ thi trước khi nộp bài.",
+            )
+        c_status = compute_contest_status(contest.start_time, contest.end_time)
+        if c_status == "UPCOMING":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Kỳ thi chưa bắt đầu, chưa thể nộp bài.",
+            )
+        if c_status == "ENDED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Kỳ thi đã kết thúc, đã khóa quyền nộp bài.",
+            )
+
     submission = Submission(
         user_id=current_user.id,
         problem_id=problem.id,
+        contest_id=contest_id,
         language=payload.language,
         source_code=payload.source_code,
         status="Pending",
@@ -91,15 +144,29 @@ def create_submission(
             detail="Failed to enqueue submission to judge queue.",
         ) from exc
 
+    _publish_initial_pending(redis_client, submission)
+
     return SubmissionCreateResponse(
         submission_id=submission.id,
         user_id=submission.user_id,
         problem_id=submission.problem_id,
+        contest_id=submission.contest_id,
         language=payload.language,
         status=submission.status,
         verdict=submission.verdict,  # type: ignore[arg-type]
         created_at=submission.created_at,
         queue_name=producer.queue_key,
+    )
+
+
+def _publish_initial_pending(redis_client: Redis, submission: Submission) -> None:
+    publish_submission_event(
+        redis_client,
+        {
+            "submission_id": submission.id,
+            "status": submission.status,
+            "verdict": submission.verdict,
+        },
     )
 
 
@@ -190,7 +257,7 @@ def list_my_submissions(
 def get_submission_detail(
     db: Session,
     submission_id: int,
-    current_user: User,
+    current_user: User | None = None,
 ) -> SubmissionDetailResponse:
     """Fetch a submission record and its per-test-case results with ownership enforcement."""
     submission = db.get(Submission, submission_id)
@@ -200,7 +267,11 @@ def get_submission_detail(
             detail=f"Submission {submission_id} not found.",
         )
 
-    if submission.user_id != current_user.id and not is_admin_role(current_user.role):
+    if (
+        current_user is not None
+        and submission.user_id != current_user.id
+        and not is_admin_role(current_user.role)
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Bạn không có quyền xem bài nộp này.",
@@ -242,7 +313,7 @@ def get_submission_detail(
                 status=res.status,
                 passed=passed,
                 execution_time_ms=res.execution_time_ms,
-                memory_kb=None,
+                memory_kb=res.memory_kb,
                 input_data=tc.input_data if is_sample else None,
                 expected_output=tc.expected_output if is_sample else None,
                 actual_output=res.actual_output if is_sample else None,
@@ -262,8 +333,115 @@ def get_submission_detail(
         verdict=submission.verdict,  # type: ignore[arg-type]
         execution_time_ms=submission.execution_time_ms,
         memory_kb=submission.memory_kb,
+        compile_error=submission.compile_error,
         passed_test_cases=passed_test_cases,
         total_test_cases=total_test_cases,
         test_results=test_results,
         created_at=submission.created_at,
     )
+
+
+def is_terminal_submission_status(submission_status: str, verdict: str | None) -> bool:
+    """Return True once judging has reached a final Completed/Failed state or produced a verdict."""
+    if verdict is not None:
+        return True
+    return submission_status.strip().lower() in {"completed", "failed"}
+
+
+def format_sse_event(event: str, data: str) -> str:
+    """Serialize a Server-Sent Events frame."""
+    return f"event: {event}\ndata: {data}\n\n"
+
+
+def _submission_snapshot_key(
+    detail: SubmissionDetailResponse,
+) -> tuple[str, str | None, int | None, int | None]:
+    return (
+        detail.status,
+        detail.verdict,
+        detail.execution_time_ms,
+        detail.memory_kb,
+    )
+
+
+async def stream_submission_events(
+    *,
+    submission_id: int,
+    initial_detail: SubmissionDetailResponse,
+    session_factory: sessionmaker[Session],
+    redis_client: Redis,
+    poll_interval_s: float = 0.5,
+    max_wait_s: float = 90.0,
+    heartbeat_interval_s: float = 10.0,
+) -> AsyncGenerator[str, None]:
+    """Stream real-time submission status updates over SSE backed by Redis Pub/Sub and DB sync."""
+    last_detail = initial_detail
+    last_key = _submission_snapshot_key(initial_detail)
+    yield format_sse_event("status", initial_detail.model_dump_json())
+
+    if is_terminal_submission_status(initial_detail.status, initial_detail.verdict):
+        yield format_sse_event("done", initial_detail.model_dump_json())
+        return
+
+    pubsub: Any = None
+    channel = submission_events_channel(submission_id)
+    if hasattr(redis_client, "pubsub"):
+        try:
+            pubsub = redis_client.pubsub(ignore_subscribe_messages=True)
+            await asyncio.to_thread(pubsub.subscribe, channel)
+        except RedisError:
+            pubsub = None
+
+    deadline = time.monotonic() + max_wait_s
+    last_heartbeat = time.monotonic()
+
+    try:
+        while time.monotonic() < deadline:
+            if pubsub is not None:
+                try:
+                    await asyncio.to_thread(
+                        pubsub.get_message,
+                        True,
+                        poll_interval_s,
+                    )
+                except RedisError:
+                    pubsub = None
+                    await asyncio.sleep(poll_interval_s)
+            else:
+                await asyncio.sleep(poll_interval_s)
+
+            def _read_current() -> SubmissionDetailResponse | None:
+                with session_factory() as db:
+                    try:
+                        return get_submission_detail(db=db, submission_id=submission_id)
+                    except HTTPException:
+                        return None
+
+            current = await asyncio.to_thread(_read_current)
+            if current is None:
+                yield format_sse_event("error", '{"detail": "Submission not found."}')
+                return
+
+            current_key = _submission_snapshot_key(current)
+            if current_key != last_key:
+                last_detail = current
+                last_key = current_key
+                yield format_sse_event("status", current.model_dump_json())
+                if is_terminal_submission_status(current.status, current.verdict):
+                    yield format_sse_event("done", current.model_dump_json())
+                    return
+            elif time.monotonic() - last_heartbeat >= heartbeat_interval_s:
+                last_heartbeat = time.monotonic()
+                yield ": keepalive\n\n"
+
+        yield format_sse_event("timeout", last_detail.model_dump_json())
+    finally:
+        if pubsub is not None:
+            try:
+                await asyncio.to_thread(pubsub.unsubscribe, channel)
+            except Exception:
+                pass
+            try:
+                await asyncio.to_thread(pubsub.close)
+            except Exception:
+                pass

@@ -50,6 +50,9 @@ class Settings:
     auth_dev_fallback_enabled: bool
     auth_dev_default_user_id: int
     max_source_code_bytes: int
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_redirect_uri: str | None = None
 
     @property
     def sqlalchemy_database_uri(self) -> str:
@@ -103,4 +106,7 @@ def get_settings() -> Settings:
         ),
         auth_dev_default_user_id=int(os.getenv("AUTH_DEV_DEFAULT_USER_ID", "1")),
         max_source_code_bytes=int(os.getenv("MAX_SOURCE_CODE_BYTES", "65536")),
+        google_client_id=(os.getenv("GOOGLE_CLIENT_ID") or "").strip() or None,
+        google_client_secret=(os.getenv("GOOGLE_CLIENT_SECRET") or "").strip() or None,
+        google_redirect_uri=(os.getenv("GOOGLE_REDIRECT_URI") or "").strip() or None,
     )

@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
+import { authService } from '@/services/authService';
 import {
   formatAuthApiError,
   validateEmail,
@@ -37,12 +38,22 @@ const INPUT_BASE_CLASS =
 const INPUT_ERROR_CLASS =
   'border-rose-500 focus-visible:border-rose-500 focus-visible:ring-rose-500';
 
+const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
+  not_configured:
+    'Đăng nhập Google chưa được cấu hình (thiếu GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).',
+  cancelled: 'Bạn đã hủy đăng nhập với Google.',
+  invalid_state: 'Phiên xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.',
+  exchange_failed: 'Không thể xác thực tài khoản với Google. Vui lòng thử lại.',
+  account_disabled: 'Tài khoản của bạn đã bị vô hiệu hóa.',
+};
+
 export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<'div'>) {
   const { login, notice, clearNotice } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,6 +64,18 @@ export function LoginForm({
   const [errors, setErrors] = useState<LoginErrorState>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const googleError = searchParams.get('google_error');
+    if (!googleError) return;
+    setFormError(
+      GOOGLE_ERROR_MESSAGES[googleError] ??
+        'Đăng nhập với Google thất bại. Vui lòng thử lại.',
+    );
+    const next = new URLSearchParams(searchParams);
+    next.delete('google_error');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   function handleEmailChange(nextValue: string) {
     setEmail(nextValue);
@@ -219,6 +242,7 @@ export function LoginForm({
                   variant="outline"
                   type="button"
                   disabled={submitting}
+                  onClick={() => window.location.assign(authService.getGoogleLoginUrl())}
                   className="w-full cursor-pointer transition-colors duration-150"
                 >
                   Đăng nhập với Google

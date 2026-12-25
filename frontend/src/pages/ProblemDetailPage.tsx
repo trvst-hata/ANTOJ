@@ -1,3 +1,4 @@
+import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import {
@@ -605,7 +606,7 @@ export function ProblemDetailPage() {
               <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Mô tả đề bài
               </h2>
-              <p className="whitespace-pre-wrap">{problem.description}</p>
+              <MarkdownRenderer content={problem.description} />
             </section>
 
             {problem.input_format && (

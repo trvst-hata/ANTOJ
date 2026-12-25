@@ -246,3 +246,219 @@ def test_problem_detail_returns_only_sample_tests_and_hides_private_problems(
     )
     assert admin_res.status_code == 200
     assert admin_res.json()["code"] == "DRAFT01"
+
+
+def test_manage_problems_and_testcases_rbac_and_lifecycle(
+    client: TestClient, db_session: Session
+) -> None:
+    import io
+    import zipfile
+
+    ids = _seed_problems(db_session)
+    test_settings = get_test_settings()
+    student = db_session.get(User, ids["student_id"])
+    admin = db_session.get(User, ids["admin_id"])
+    assert student is not None and admin is not None
+
+    setter = User(
+        username="setter01",
+        email="setter01@antoj.local",
+        password_hash="hash",
+        role="SETTER",
+    )
+    db_session.add(setter)
+    db_session.commit()
+    db_session.refresh(setter)
+
+    student_headers = {"Authorization": f"Bearer {create_access_token(user=student, settings=test_settings)}"}
+    setter_headers = {"Authorization": f"Bearer {create_access_token(user=setter, settings=test_settings)}"}
+    admin_headers = {"Authorization": f"Bearer {create_access_token(user=admin, settings=test_settings)}"}
+
+    # Anonymous and STUDENT blocked from management endpoints
+    assert client.get("/api/problems/manage").status_code == 401
+    assert client.get("/api/problems/manage", headers=student_headers).status_code == 403
+    assert client.post(
+        "/api/problems",
+        json={"code": "NOPE", "title": "Nope", "description": "No"},
+        headers=student_headers,
+    ).status_code == 403
+
+    # SETTER can inspect hidden drafts and list all problems with test case counts
+    setter_detail = client.get("/api/problems/DRAFT01", headers=setter_headers)
+    assert setter_detail.status_code == 200
+    assert setter_detail.json()["code"] == "DRAFT01"
+
+    manage_res = client.get("/api/problems/manage", headers=setter_headers)
+    assert manage_res.status_code == 200
+    manage_body = manage_res.json()
+    assert manage_body["total"] == 4
+    by_code = {item["code"]: item for item in manage_body["items"]}
+    assert by_code["APLUSB"]["test_case_count"] == 3
+    assert by_code["APLUSB"]["sample_count"] == 2
+    assert "DRAFT01" in by_code
+
+    hidden_only = client.get(
+        "/api/problems/manage",
+        params={"visibility": "HIDDEN"},
+        headers=setter_headers,
+    )
+    assert hidden_only.status_code == 200
+    assert [i["code"] for i in hidden_only.json()["items"]] == ["DRAFT01"]
+
+    # Full CRUD lifecycle for problem + test cases (.in/.out and .zip)
+    create_res = client.post(
+        "/api/problems",
+        json={
+            "code": "SUMARR",
+            "title": "Tổng mảng",
+            "description": "Tính tổng các phần tử trong mảng.",
+            "difficulty": "EASY",
+            "time_limit_ms": 1000,
+            "memory_limit_mb": 256,
+            "is_public": False,
+        },
+        headers=setter_headers,
+    )
+    assert create_res.status_code == 201
+    new_pid = create_res.json()["id"]
+
+    update_res = client.put(
+        f"/api/problems/{new_pid}",
+        json={"title": "Tổng mảng 1D", "is_public": True},
+        headers=setter_headers,
+    )
+    assert update_res.status_code == 200
+    assert update_res.json()["title"] == "Tổng mảng 1D"
+    assert update_res.json()["is_public"] is True
+
+    # Upload .in/.out pair
+    pair_res = client.post(
+        f"/api/problems/{new_pid}/testcases",
+        params={"is_sample": "true"},
+        files=[
+            ("files", ("t1.in", b"3\n1 2 3\n", "text/plain")),
+            ("files", ("t1.out", b"6\n", "text/plain")),
+        ],
+        headers=setter_headers,
+    )
+    assert pair_res.status_code == 201
+    assert pair_res.json()["uploaded_count"] == 1
+    first_tc_id = pair_res.json()["test_cases"][0]["id"]
+
+    # Upload .zip archive
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("t2.in", "2\n10 20\n")
+        zf.writestr("t2.out", "30\n")
+    buf.seek(0)
+    zip_res = client.post(
+        f"/api/problems/{new_pid}/testcases",
+        files=[("files", ("tests.zip", buf.getvalue(), "application/zip"))],
+        headers=admin_headers,
+    )
+    assert zip_res.status_code == 201
+    assert zip_res.json()["uploaded_count"] == 1
+
+    # Toggle sample flag & delete single test case
+    toggle_res = client.patch(
+        f"/api/problems/{new_pid}/testcases/{first_tc_id}/sample",
+        params={"is_sample": "false"},
+        headers=setter_headers,
+    )
+    assert toggle_res.status_code == 200
+    assert toggle_res.json()["is_sample"] is False
+
+    list_tc = client.get(f"/api/problems/{new_pid}/testcases", headers=setter_headers)
+    assert list_tc.status_code == 200
+    assert len(list_tc.json()) == 2
+
+    del_tc = client.delete(
+        f"/api/problems/{new_pid}/testcases/{first_tc_id}",
+        headers=setter_headers,
+    )
+    assert del_tc.status_code == 200
+
+    # Delete problem
+    del_prob = client.delete(f"/api/problems/{new_pid}", headers=admin_headers)
+    assert del_prob.status_code == 200
+    assert client.get(f"/api/problems/{new_pid}", headers=admin_headers).status_code == 404
+
+
+def test_problems_ac_stats_personal_status_filter_and_sort(
+    client: TestClient, db_session: Session
+) -> None:
+    from sqlalchemy import select
+    from app.models.submission import Submission
+
+    ids = _seed_problems(db_session)
+    test_settings = get_test_settings()
+    student = db_session.get(User, ids["student_id"])
+    admin = db_session.get(User, ids["admin_id"])
+    assert student is not None and admin is not None
+
+    p1 = db_session.scalar(select(Problem).where(Problem.code == "APLUSB"))
+    p2 = db_session.scalar(select(Problem).where(Problem.code == "TWOSUM"))
+    p3 = db_session.scalar(select(Problem).where(Problem.code == "SHORTPATH"))
+    assert p1 is not None and p2 is not None and p3 is not None
+
+    # APLUSB: 2 users AC (student + admin), 3 submissions (2 AC, 1 WA) => ac_rate 66.7, accepted_count 2
+    # TWOSUM: 0 users AC, 1 submission (student WA) => ac_rate 0.0, accepted_count 0, student=ATTEMPTED
+    # SHORTPATH: 0 submissions => ac_rate 0.0, accepted_count 0, student=UNTRIED
+    db_session.add_all(
+        [
+            Submission(user_id=student.id, problem_id=p1.id, language="python", source_code="print(1)", status="Completed", verdict="WA"),
+            Submission(user_id=student.id, problem_id=p1.id, language="python", source_code="print(2)", status="Completed", verdict="AC"),
+            Submission(user_id=admin.id, problem_id=p1.id, language="cpp", source_code="int main(){}", status="Completed", verdict="AC"),
+            Submission(user_id=student.id, problem_id=p2.id, language="python", source_code="pass", status="Completed", verdict="WA"),
+        ]
+    )
+    db_session.commit()
+
+    # Anonymous sees stats but user_status is None
+    anon_res = client.get("/api/problems")
+    assert anon_res.status_code == 200
+    by_code_anon = {i["code"]: i for i in anon_res.json()["items"]}
+    assert by_code_anon["APLUSB"]["accepted_count"] == 2
+    assert by_code_anon["APLUSB"]["submission_count"] == 3
+    assert by_code_anon["APLUSB"]["acceptance_rate"] == 66.7
+    assert by_code_anon["APLUSB"]["user_status"] is None
+    assert by_code_anon["SHORTPATH"]["submission_count"] == 0
+    assert by_code_anon["SHORTPATH"]["acceptance_rate"] == 0.0
+
+    # Authenticated sees personal status
+    student_headers = {
+        "Authorization": f"Bearer {create_access_token(user=student, settings=test_settings)}"
+    }
+    auth_res = client.get("/api/problems", headers=student_headers)
+    assert auth_res.status_code == 200
+    by_code_auth = {i["code"]: i for i in auth_res.json()["items"]}
+    assert by_code_auth["APLUSB"]["user_status"] == "AC"
+    assert by_code_auth["TWOSUM"]["user_status"] == "ATTEMPTED"
+    assert by_code_auth["SHORTPATH"]["user_status"] == "UNTRIED"
+
+    # Status filters
+    solved = client.get("/api/problems", params={"status_filter": "SOLVED"}, headers=student_headers)
+    assert [i["code"] for i in solved.json()["items"]] == ["APLUSB"]
+
+    attempted = client.get("/api/problems", params={"status_filter": "ATTEMPTED"}, headers=student_headers)
+    assert [i["code"] for i in attempted.json()["items"]] == ["TWOSUM"]
+
+    unsolved = client.get("/api/problems", params={"status_filter": "UNSOLVED"}, headers=student_headers)
+    assert [i["code"] for i in unsolved.json()["items"]] == ["TWOSUM", "SHORTPATH"]
+
+    # Sorting
+    by_ac_rate = client.get("/api/problems", params={"sort_by": "ac_rate", "sort_order": "desc"})
+    assert [i["code"] for i in by_ac_rate.json()["items"]][0] == "APLUSB"
+
+    by_diff_desc = client.get("/api/problems", params={"sort_by": "difficulty", "sort_order": "desc"})
+    assert [i["code"] for i in by_diff_desc.json()["items"]] == ["SHORTPATH", "TWOSUM", "APLUSB"]
+
+    by_code_asc = client.get("/api/problems", params={"sort_by": "code", "sort_order": "asc"})
+    assert [i["code"] for i in by_code_asc.json()["items"]] == ["APLUSB", "SHORTPATH", "TWOSUM"]
+
+    # Detail endpoint also returns stats + personal status
+    detail = client.get("/api/problems/APLUSB", headers=student_headers)
+    assert detail.status_code == 200
+    assert detail.json()["accepted_count"] == 2
+    assert detail.json()["acceptance_rate"] == 66.7
+    assert detail.json()["user_status"] == "AC"

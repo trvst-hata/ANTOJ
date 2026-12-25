@@ -1,6 +1,6 @@
 """CRUD endpoints for discussions and 1-level replies under problems."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -38,17 +38,20 @@ def _is_moderator(user: Optional[User]) -> bool:
     return _get_role_str(user).lower() in {"admin", "setter", "super_admin"}
 
 
-def _resolve_problem(db: Session, ref: str) -> Problem:
-    """Tìm đề bài theo id, code hoặc slug (ưu tiên tái sử dụng helper trong problems.py nếu có)."""
+def _resolve_problem(
+    db: Session, ref: str, current_user: Optional[User] = None
+) -> Problem:
+    """Tìm đề bài theo id hoặc code (không phân biệt hoa thường), chặn bài ẩn với non-mod."""
+    cleaned = ref.strip()
     query = db.query(Problem)
     problem = None
-    if ref.isdigit():
-        problem = query.filter(Problem.id == int(ref)).first()
+    if cleaned.isdigit():
+        problem = query.filter(Problem.id == int(cleaned)).first()
     if problem is None and hasattr(Problem, "code"):
-        problem = query.filter(Problem.code == ref).first()
+        problem = query.filter(func.lower(Problem.code) == cleaned.lower()).first()
     if problem is None and hasattr(Problem, "slug"):
-        problem = query.filter(Problem.slug == ref).first()
-    if problem is None:
+        problem = query.filter(func.lower(Problem.slug) == cleaned.lower()).first()
+    if problem is None or (not problem.is_public and not _is_moderator(current_user)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Không tìm thấy đề bài '{ref}'.",
@@ -57,14 +60,13 @@ def _resolve_problem(db: Session, ref: str) -> Problem:
 
 
 def _is_in_running_contest(db: Session, problem_id: int) -> bool:
-    # Nếu Contest lưu giờ UTC thì đổi thành datetime.utcnow() cho khớp
-    now = datetime.now()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     return (
         db.query(ContestProblem.problem_id)
         .join(Contest, ContestProblem.contest_id == Contest.id)
         .filter(
             ContestProblem.problem_id == problem_id,
-            Contest.start_time <= now,  # đổi tên cột nếu Contest dùng tên khác
+            Contest.start_time <= now,
             Contest.end_time >= now,
         )
         .first()
@@ -110,7 +112,7 @@ def list_comments(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_bearer_user),
 ) -> CommentListResponse:
-    problem = _resolve_problem(db, ref)
+    problem = _resolve_problem(db, ref, current_user)
 
     if _is_in_running_contest(db, problem.id):
         return CommentListResponse(
@@ -160,7 +162,7 @@ def create_comment(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_bearer_user),
 ) -> CommentResponse:
-    problem = _resolve_problem(db, ref)
+    problem = _resolve_problem(db, ref, current_user)
 
     if _is_in_running_contest(db, problem.id):
         raise HTTPException(
@@ -228,7 +230,7 @@ def update_comment(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_bearer_user),
 ) -> CommentResponse:
-    problem = _resolve_problem(db, ref)
+    problem = _resolve_problem(db, ref, current_user)
 
     if _is_in_running_contest(db, problem.id):
         raise HTTPException(
@@ -290,7 +292,7 @@ def update_comment(
             detail="Không có dữ liệu hợp lệ để cập nhật.",
         )
 
-    comment.updated_at = func.current_timestamp()
+    comment.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     db.refresh(comment)
 
@@ -309,7 +311,7 @@ def delete_comment(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_bearer_user),
 ) -> dict[str, str]:
-    problem = _resolve_problem(db, ref)
+    problem = _resolve_problem(db, ref, current_user)
 
     if _is_in_running_contest(db, problem.id):
         raise HTTPException(

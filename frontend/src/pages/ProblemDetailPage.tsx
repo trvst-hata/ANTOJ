@@ -13,6 +13,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import ProblemCommentsSection from '@/components/ProblemCommentsSection';
 import { TagBadge } from '@/components/TagBadge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -949,6 +950,13 @@ export function ProblemDetailPage() {
             )}
           </div>
         </section>
+      </div>
+
+      <div className="oj-panel mt-4 p-5">
+        <ProblemCommentsSection
+          problemRef={problem.code}
+          isAuthenticated={authStatus === 'authenticated'}
+        />
       </div>
     </main>
   );

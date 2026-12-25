@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, Calendar, Clock, Plus, RotateCw, Trophy, Users } from 'lucide-react';
+import { ArrowRight, Calendar, Clock, Pencil, Plus, RotateCw, Trophy, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -491,6 +491,19 @@ export function ContestsPage() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
+                    {(canManage || contest.can_manage) && (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-8 whitespace-nowrap border-[#dfe3ea] bg-white text-xs"
+                      >
+                        <Link to={`/contests/${contest.id}?edit=1`}>
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Sửa</span>
+                        </Link>
+                      </Button>
+                    )}
                     {contest.status !== 'ENDED' && !contest.is_registered && (
                       <Button
                         type="button"

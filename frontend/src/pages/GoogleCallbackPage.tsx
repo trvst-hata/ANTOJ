@@ -31,7 +31,7 @@ export function GoogleCallbackPage() {
     loginWithToken(token)
       .then(() => {
         if (!cancelled) {
-          navigate('/problems', { replace: true });
+          navigate('/home', { replace: true });
         }
       })
       .catch(() => {

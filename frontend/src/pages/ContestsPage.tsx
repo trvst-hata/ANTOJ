@@ -39,6 +39,7 @@ export function ContestsPage() {
   const [filter, setFilter] = useState<ContestFilterStatus>('ALL');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [hideOrgContests, setHideOrgContests] = useState(false);
+  const [onlyRated, setOnlyRated] = useState(false);
   const [contests, setContests] = useState<ContestSummary[]>([]);
   const [allContests, setAllContests] = useState<ContestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +53,7 @@ export function ContestsPage() {
   const [description, setDescription] = useState('');
   const [startTime, setStartTime] = useState(() => toLocalDateTimeInput(30));
   const [endTime, setEndTime] = useState(() => toLocalDateTimeInput(150));
+  const [isRated, setIsRated] = useState(true);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -84,6 +86,7 @@ export function ContestsPage() {
     const kw = searchKeyword.trim().toLowerCase();
     const visible = allContests.filter((c) => {
       if (hideOrgContests && c.org_id != null) return false;
+      if (onlyRated && c.is_rated === false) return false;
       if (kw) {
         const hay = `${c.title} ${c.description ?? ''} ${c.org_name ?? ''} ${c.org_code ?? ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
@@ -93,7 +96,7 @@ export function ContestsPage() {
     setContests(
       filter === 'ALL' ? visible : visible.filter((c) => c.status === filter),
     );
-  }, [allContests, filter, hideOrgContests, searchKeyword]);
+  }, [allContests, filter, hideOrgContests, onlyRated, searchKeyword]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -151,9 +154,11 @@ export function ContestsPage() {
         description: description.trim() || null,
         start_time: startDate.toISOString(),
         end_time: endDate.toISOString(),
+        is_rated: isRated,
       });
       setTitle('');
       setDescription('');
+      setIsRated(true);
       setIsCreateOpen(false);
       setFeedbackMessage(`Đã tạo kỳ thi "${created.title}".`);
       setRefreshNonce((n) => n + 1);
@@ -191,6 +196,7 @@ export function ContestsPage() {
 
   const baseVisibleContests = allContests.filter((c) => {
     if (hideOrgContests && c.org_id != null) return false;
+    if (onlyRated && c.is_rated === false) return false;
     const kw = searchKeyword.trim().toLowerCase();
     if (kw) {
       const hay = `${c.title} ${c.description ?? ''} ${c.org_name ?? ''} ${c.org_code ?? ''}`.toLowerCase();
@@ -344,6 +350,15 @@ export function ContestsPage() {
                     />
                   </div>
                 </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isRated}
+                    onChange={(e) => setIsRated(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#0f766e]"
+                  />
+                  <span>Tính điểm Rating (Rated)</span>
+                </label>
                 <div className="flex justify-end gap-2 pt-1">
                   <Button
                     type="button"
@@ -400,6 +415,21 @@ export function ContestsPage() {
                         </span>
                       )}
                       {getStatusBadge(contest.status)}
+                      {contest.is_rated !== false ? (
+                        <Badge
+                          variant="outline"
+                          className="whitespace-nowrap border-blue-200 bg-blue-50 text-blue-700"
+                        >
+                          Rated
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="whitespace-nowrap border-slate-200 bg-slate-50 text-slate-500"
+                        >
+                          Unrated
+                        </Badge>
+                      )}
                       {contest.is_registered && (
                         <Badge variant="outline" className="whitespace-nowrap border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]">
                           Đã đăng ký
@@ -473,6 +503,15 @@ export function ContestsPage() {
                   className="h-3.5 w-3.5 accent-[#0f766e]"
                 />
                 <span>Ẩn các kỳ thi của nhóm</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={onlyRated}
+                  onChange={(e) => setOnlyRated(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#0f766e]"
+                />
+                <span>Chỉ kỳ thi tính rating</span>
               </label>
             </div>
           </div>

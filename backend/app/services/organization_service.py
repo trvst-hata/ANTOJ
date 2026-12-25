@@ -625,6 +625,12 @@ def get_org_detail(
                     org_name=org.name,
                     org_code=org.code,
                     can_manage=can_manage_contest,
+                    is_rated=bool(c.is_rated),
+                    rating_calculated_at=(
+                        as_utc_aware(c.rating_calculated_at)
+                        if c.rating_calculated_at is not None
+                        else None
+                    ),
                     created_by=c.created_by,
                     created_at=as_utc_aware(c.created_at),
                 )
@@ -1317,6 +1323,7 @@ def create_org_contest(
         description=payload.description.strip() if payload.description else None,
         start_time=start_utc,
         end_time=end_utc,
+        is_rated=payload.is_rated,
         org_id=org.id,
         created_by=current_user.id,
     )
@@ -1354,6 +1361,7 @@ def create_org_contest(
         org_name=org.name,
         org_code=org.code,
         can_manage=True,
+        is_rated=bool(contest.is_rated),
         created_by=contest.created_by,
         created_at=as_utc_aware(contest.created_at),
     )

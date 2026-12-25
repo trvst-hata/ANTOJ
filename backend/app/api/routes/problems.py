@@ -6,14 +6,15 @@ import zipfile
 from pathlib import Path as FilePath
 
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, UploadFile, status
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin_or_setter
-from app.core.security import get_optional_bearer_user
+from app.core.security import get_optional_bearer_user, is_admin_role
 from app.db.session import get_db
 from app.models.problem import Problem
+from app.models.submission import Submission
 from app.models.tag import Tag
 from app.models.test_case import TestCase
 from app.models.user import User
@@ -32,6 +33,7 @@ from app.schemas.problem import (
     TestCaseManageResponse,
     TestCaseUploadResponse,
 )
+from app.schemas.submission import TopSubmissionItem
 from app.services.problem_service import (
     get_problem_detail,
     list_manageable_problems,
@@ -561,3 +563,72 @@ def delete_testcase_endpoint(
     db.delete(tc)
     _commit_or_409(db, f"Không thể xóa Test Case id={testcase_id} do xung đột dữ liệu.")
     return {"message": f"Đã xóa Test Case id={testcase_id}."}
+
+
+@router.get(
+    "/{ref}/top-submissions",
+    response_model=list[TopSubmissionItem],
+    status_code=status.HTTP_200_OK,
+    summary="List fastest accepted submissions for a problem",
+)
+def get_top_submissions(
+    ref: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_bearer_user),
+) -> list[TopSubmissionItem]:
+    """Return top accepted submissions ordered by runtime, memory, and timestamp."""
+    cleaned_ref = ref.strip()
+    if cleaned_ref.isdigit():
+        problem = db.query(Problem).filter(Problem.id == int(cleaned_ref)).first()
+    else:
+        problem = (
+            db.query(Problem)
+            .filter(func.lower(Problem.code) == cleaned_ref.lower())
+            .first()
+        )
+
+    is_privileged = bool(current_user is not None and is_admin_role(current_user.role))
+    if not problem or (not problem.is_public and not is_privileged):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy đề bài.",
+        )
+
+    rows = (
+        db.query(Submission, User)
+        .join(User, Submission.user_id == User.id)
+        .filter(
+            Submission.problem_id == problem.id,
+            Submission.verdict == "AC",
+        )
+        .order_by(
+            case((Submission.execution_time_ms.is_(None), 1), else_=0),
+            Submission.execution_time_ms.asc(),
+            case((Submission.memory_kb.is_(None), 1), else_=0),
+            Submission.memory_kb.asc(),
+            Submission.created_at.asc(),
+        )
+        .limit(limit)
+        .all()
+    )
+
+    return [
+        TopSubmissionItem(
+            id=sub.id,
+            problem_id=problem.id,
+            problem_code=problem.code,
+            problem_title=problem.title,
+            username=user.username,
+            language=sub.language,
+            verdict=sub.verdict or "AC",
+            execution_time_ms=sub.execution_time_ms,
+            memory_kb=sub.memory_kb,
+            created_at=sub.created_at,
+            can_view_code=(
+                current_user is not None
+                and (sub.user_id == current_user.id or is_privileged)
+            ),
+        )
+        for sub, user in rows
+    ]

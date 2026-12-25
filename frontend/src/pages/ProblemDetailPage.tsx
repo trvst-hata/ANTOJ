@@ -1,3 +1,4 @@
+import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import {
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { TagBadge } from '@/components/TagBadge';
+import ProblemSubmissionsTabs from '@/components/ProblemSubmissionsTabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -604,7 +606,7 @@ export function ProblemDetailPage() {
               <h2 className="mb-2 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Mô tả đề bài
               </h2>
-              <p className="whitespace-pre-wrap">{problem.description}</p>
+              <MarkdownRenderer content={problem.description} />
             </section>
 
             {problem.input_format && (
@@ -948,6 +950,7 @@ export function ProblemDetailPage() {
               </Link>
             )}
           </div>
+          <ProblemSubmissionsTabs problemId={problem.id} problemRef={problem.code} />
         </section>
       </div>
     </main>

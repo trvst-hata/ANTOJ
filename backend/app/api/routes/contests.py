@@ -23,6 +23,7 @@ from app.services.contest_service import (
     attach_problem_to_contest,
     create_contest,
     delete_contest,
+    ensure_contest_manager,
     get_contest_detail,
     get_contest_standings,
     list_contests,
@@ -42,10 +43,16 @@ router = APIRouter(prefix="/api/contests", tags=["contests"])
 )
 def read_contests(
     status_filter: ContestFilterStatus = Query(default="ALL", alias="status"),
+    hide_org: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_bearer_user),
 ) -> ContestListResponse:
-    return list_contests(db, status_filter=status_filter, current_user=current_user)
+    return list_contests(
+        db,
+        status_filter=status_filter,
+        hide_org=hide_org,
+        current_user=current_user,
+    )
 
 
 @router.post(
@@ -80,27 +87,29 @@ def read_contest_detail(
     "/{contest_id}",
     response_model=ContestSummaryResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update a contest (Admin/Setter)",
+    summary="Update a contest (Admin/Setter or Org manager for internal contest)",
 )
 def update_contest_endpoint(
     payload: ContestUpdateRequest,
     contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin_or_setter),
+    current_user: User = Depends(require_bearer_user),
 ) -> ContestSummaryResponse:
+    ensure_contest_manager(db, contest_id=contest_id, current_user=current_user)
     return update_contest(db, contest_id=contest_id, payload=payload)
 
 
 @router.delete(
     "/{contest_id}",
     status_code=status.HTTP_200_OK,
-    summary="Delete a contest (Admin/Setter)",
+    summary="Delete a contest (Admin/Setter or Org manager for internal contest)",
 )
 def delete_contest_endpoint(
     contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin_or_setter),
+    current_user: User = Depends(require_bearer_user),
 ) -> dict[str, str]:
+    ensure_contest_manager(db, contest_id=contest_id, current_user=current_user)
     return delete_contest(db, contest_id=contest_id)
 
 
@@ -108,28 +117,30 @@ def delete_contest_endpoint(
     "/{contest_id}/problems",
     response_model=ContestProblemItem,
     status_code=status.HTTP_201_CREATED,
-    summary="Attach a problem to a contest (Admin/Setter)",
+    summary="Attach a problem to a contest (Admin/Setter or Org manager for internal contest)",
 )
 def attach_problem_endpoint(
     payload: ContestProblemAttachRequest,
     contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin_or_setter),
+    current_user: User = Depends(require_bearer_user),
 ) -> ContestProblemItem:
+    ensure_contest_manager(db, contest_id=contest_id, current_user=current_user)
     return attach_problem_to_contest(db, contest_id=contest_id, payload=payload)
 
 
 @router.delete(
     "/{contest_id}/problems/{problem_id}",
     status_code=status.HTTP_200_OK,
-    summary="Remove a problem from a contest (Admin/Setter)",
+    summary="Remove a problem from a contest (Admin/Setter or Org manager for internal contest)",
 )
 def remove_problem_endpoint(
     contest_id: int = Path(..., gt=0),
     problem_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin_or_setter),
+    current_user: User = Depends(require_bearer_user),
 ) -> dict[str, str]:
+    ensure_contest_manager(db, contest_id=contest_id, current_user=current_user)
     return remove_problem_from_contest(db, contest_id=contest_id, problem_id=problem_id)
 
 
@@ -156,5 +167,6 @@ def register_contest_endpoint(
 def read_contest_standings(
     contest_id: int = Path(..., gt=0),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_bearer_user),
 ) -> ContestStandingsResponse:
-    return get_contest_standings(db, contest_id=contest_id)
+    return get_contest_standings(db, contest_id=contest_id, current_user=current_user)

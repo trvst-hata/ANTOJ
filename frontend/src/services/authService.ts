@@ -161,6 +161,37 @@ export const authService = {
     return resolveApiUrl('/api/auth/google/login');
   },
 
+  async getGoogleAuthStatus(
+    signal?: AbortSignal,
+  ): Promise<{ enabled: boolean; redirect_uri: string }> {
+    return apiRequest<{ enabled: boolean; redirect_uri: string }>(
+      '/api/auth/google/status',
+      {
+        method: 'GET',
+        skipAuthHeader: true,
+        skipUnauthorizedRedirect: true,
+        signal,
+      },
+    );
+  },
+
+  async refreshToken(): Promise<AuthenticatedSession> {
+    const response = await apiRequest<AuthTokenResponse>('/api/auth/refresh', {
+      method: 'POST',
+      skipUnauthorizedRedirect: true,
+    });
+
+    if (!isTokenResponse(response)) {
+      throw new ApiError(
+        500,
+        'Máy chủ không trả về access_token hợp lệ khi làm mới phiên.',
+        'MISSING_TOKEN',
+      );
+    }
+
+    return buildAuthenticatedSession(response, '');
+  },
+
   async loginWithToken(
     token: string,
     tokenType = 'Bearer',

@@ -1,3 +1,4 @@
+import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Eye,
@@ -671,16 +672,27 @@ export function AdminProblemsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="problem-desc">Nội dung đề bài *</Label>
-                  <Textarea
-                    id="problem-desc"
-                    rows={5}
-                    placeholder="Mô tả yêu cầu bài toán..."
-                    value={form.description}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, description: e.target.value }))
-                    }
-                  />
+                  <Label htmlFor="problem-desc">
+                    Nội dung đề bài (Markdown &amp; LaTeX) *
+                  </Label>
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <Textarea
+                      id="problem-desc"
+                      rows={8}
+                      className="font-mono text-sm"
+                      placeholder="Mô tả yêu cầu bài toán (hỗ trợ Markdown & LaTeX $...$ / $$...$$)..."
+                      value={form.description}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, description: e.target.value }))
+                      }
+                    />
+                    <div className="max-h-[320px] overflow-y-auto rounded-md border border-[#dfe3ea] bg-slate-50/70 p-3">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Xem trước đề bài
+                      </p>
+                      <MarkdownRenderer content={form.description} />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-3">

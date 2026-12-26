@@ -24,6 +24,12 @@ export interface ContestSummary {
   participant_count: number;
   problem_count: number;
   is_registered: boolean;
+  org_id?: number | null;
+  org_name?: string | null;
+  org_code?: string | null;
+  can_manage?: boolean;
+  is_rated?: boolean;
+  rating_calculated_at?: string | null;
   created_by?: number | null;
   created_at: string;
 }
@@ -42,6 +48,7 @@ export interface ContestCreatePayload {
   description?: string | null;
   start_time: string;
   end_time: string;
+  is_rated?: boolean;
 }
 
 export interface ContestProblemAttachPayload {

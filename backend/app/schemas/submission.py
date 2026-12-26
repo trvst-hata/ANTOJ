@@ -154,3 +154,19 @@ class JudgeJobPayload(BaseModel):
     time_limit_ms: int
     memory_limit_mb: int
     enqueued_at: datetime
+
+
+class TopSubmissionItem(BaseModel):
+    """Fastest accepted submission summary for GET /api/problems/{ref}/top-submissions."""
+
+    id: int
+    problem_id: int
+    problem_code: str
+    problem_title: str
+    username: str
+    language: str
+    verdict: str
+    execution_time_ms: int | None = None
+    memory_kb: int | None = None
+    created_at: datetime
+    can_view_code: bool = False

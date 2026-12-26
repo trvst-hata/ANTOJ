@@ -8,6 +8,9 @@ export interface User {
   email: string;
   role: UserRole;
   is_active?: boolean;
+  rating?: number;
+  max_rating?: number;
+  contests_rated?: number;
   created_at?: string;
 }
 

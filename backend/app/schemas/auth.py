@@ -108,6 +108,9 @@ class UserResponse(BaseModel):
     username: str
     email: str
     role: str
+    rating: int = 0
+    max_rating: int = 0
+    contests_rated: int = 0
     created_at: datetime
 
 
@@ -117,8 +120,6 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
-
-from pydantic import BaseModel, EmailStr, Field
 
 
 class ForgotPasswordRequest(BaseModel):

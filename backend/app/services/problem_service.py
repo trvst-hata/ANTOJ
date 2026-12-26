@@ -92,6 +92,17 @@ def can_manage_problems(user: User | None) -> bool:
     return role_str in {"admin", "super_admin", "setter"} or is_admin_role(user.role)
 
 
+def can_access_problem(db: Session, problem: Problem, current_user: User | None) -> bool:
+    """Return True if user can view/submit problem (public, global manager, or org member)."""
+    if problem.is_public or can_manage_problems(current_user):
+        return True
+    if problem.org_id is not None and current_user is not None:
+        from app.services.organization_service import is_org_member
+
+        return is_org_member(db, problem.org_id, current_user)
+    return False
+
+
 def list_public_problems(
     db: Session,
     *,
@@ -155,6 +166,7 @@ def list_public_problems(
                 memory_limit_mb=row.memory_limit_mb,
                 is_public=row.is_public,
                 contest_id=row.contest_id,
+                org_id=row.org_id,
                 created_at=row.created_at,
                 accepted_count=accepted_count,
                 submission_count=submission_count,
@@ -241,8 +253,7 @@ def get_problem_detail(
             detail="Problem not found.",
         )
 
-    is_manager = can_manage_problems(current_user)
-    if not problem.is_public and not is_manager:
+    if not can_access_problem(db, problem, current_user):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Problem not found.",
@@ -268,6 +279,7 @@ def get_problem_detail(
         memory_limit_mb=problem.memory_limit_mb,
         is_public=problem.is_public,
         contest_id=problem.contest_id,
+        org_id=problem.org_id,
         created_at=problem.created_at,
         accepted_count=accepted_count,
         submission_count=submission_count,

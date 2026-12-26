@@ -107,6 +107,7 @@ def decode_hs256_jwt(token: str, secret_key: str) -> dict[str, Any]:
             token,
             secret_key,
             algorithms=["HS256"],
+            leeway=5,
             options={"require": ["sub", "exp"]},
         )
     except InvalidTokenError as exc:
@@ -123,6 +124,7 @@ def decode_access_token(token: str, settings: Settings) -> dict[str, Any]:
             token,
             settings.jwt_secret_key,
             algorithms=[settings.jwt_algorithm],
+            leeway=5,
             options={"require": ["sub", "exp"]},
         )
     except InvalidTokenError as exc:

@@ -16,6 +16,7 @@ class ContestCreateRequest(BaseModel):
     description: str | None = None
     start_time: datetime
     end_time: datetime
+    is_rated: bool = True
 
 
 class ContestUpdateRequest(BaseModel):
@@ -25,6 +26,7 @@ class ContestUpdateRequest(BaseModel):
     description: str | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
+    is_rated: bool | None = None
 
 
 class ContestProblemAttachRequest(BaseModel):
@@ -64,6 +66,12 @@ class ContestSummaryResponse(BaseModel):
     participant_count: int = 0
     problem_count: int = 0
     is_registered: bool = False
+    org_id: int | None = None
+    org_name: str | None = None
+    org_code: str | None = None
+    can_manage: bool = False
+    is_rated: bool = True
+    rating_calculated_at: datetime | None = None
     created_by: int | None = None
     created_at: datetime
 

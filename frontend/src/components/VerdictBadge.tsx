@@ -21,6 +21,13 @@ export function getVerdictMeta(
       className: 'border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]',
     };
   }
+  if (code === 'PA') {
+    return {
+      shortLabel: 'PA',
+      verboseLabel: 'Partial Accepted (PA)',
+      className: 'border-amber-300 bg-amber-50 text-amber-800',
+    };
+  }
   if (code === 'WA') {
     return {
       shortLabel: 'WA',
@@ -78,6 +85,13 @@ export function getVerdictMeta(
       shortLabel: 'AC',
       verboseLabel: 'Accepted (AC)',
       className: 'border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d]',
+    };
+  }
+  if (normalized === 'PA') {
+    return {
+      shortLabel: 'PA',
+      verboseLabel: 'Partial Accepted (PA)',
+      className: 'border-amber-300 bg-amber-50 text-amber-800',
     };
   }
   if (normalized === 'WA') {

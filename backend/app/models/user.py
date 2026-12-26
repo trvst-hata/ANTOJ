@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Integer, String, func, text
+from sqlalchemy import Boolean, DateTime, Integer, String, Unicode, UnicodeText, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -34,6 +34,10 @@ class User(Base):
     contests_rated: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
+    avatar_url: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
+    display_name: Mapped[str | None] = mapped_column(Unicode(120), nullable=True)
+    school: Mapped[str | None] = mapped_column(Unicode(160), nullable=True)
+    bio: Mapped[str | None] = mapped_column(Unicode(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
     )

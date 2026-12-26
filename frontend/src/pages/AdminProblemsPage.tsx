@@ -65,6 +65,7 @@ interface ProblemFormState {
   difficulty: ProblemDifficulty;
   time_limit_ms: string;
   memory_limit_mb: string;
+  max_score: string;
   is_public: boolean;
   description: string;
   input_format: string;
@@ -78,6 +79,7 @@ const INITIAL_FORM: ProblemFormState = {
   difficulty: 'EASY',
   time_limit_ms: '1000',
   memory_limit_mb: '256',
+  max_score: '100',
   is_public: false,
   description: '',
   input_format: '',
@@ -284,6 +286,7 @@ export function AdminProblemsPage() {
         difficulty: detail.difficulty,
         time_limit_ms: String(detail.time_limit_ms),
         memory_limit_mb: String(detail.memory_limit_mb),
+        max_score: String(detail.max_score ?? 100),
         is_public: detail.is_public,
         description: detail.description,
         input_format: detail.input_format ?? '',
@@ -312,6 +315,7 @@ export function AdminProblemsPage() {
     const description = form.description.trim();
     const timeLimit = Number(form.time_limit_ms);
     const memoryLimit = Number(form.memory_limit_mb);
+    const maxScore = Number(form.max_score);
 
     if (!code) {
       setFormError('Vui lòng nhập mã bài tập.');
@@ -333,6 +337,10 @@ export function AdminProblemsPage() {
       setFormError('Giới hạn bộ nhớ (MB) phải là số nguyên dương.');
       return;
     }
+    if (!Number.isInteger(maxScore) || maxScore < 1 || maxScore > 10000) {
+      setFormError('Điểm tối đa phải là số nguyên từ 1 đến 10000.');
+      return;
+    }
 
     const payload = {
       code,
@@ -340,6 +348,7 @@ export function AdminProblemsPage() {
       difficulty: form.difficulty,
       time_limit_ms: timeLimit,
       memory_limit_mb: memoryLimit,
+      max_score: maxScore,
       is_public: form.is_public,
       description,
       input_format: form.input_format.trim() || null,
@@ -366,6 +375,7 @@ export function AdminProblemsPage() {
                   difficulty: updated.difficulty,
                   time_limit_ms: updated.time_limit_ms,
                   memory_limit_mb: updated.memory_limit_mb,
+                  max_score: updated.max_score ?? 100,
                   is_public: updated.is_public,
                   tags: updated.tags,
                 }
@@ -631,7 +641,7 @@ export function AdminProblemsPage() {
                   )}
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-4">
                   <div className="space-y-1.5">
                     <Label htmlFor="problem-tl">Giới hạn thời gian (ms)</Label>
                     <Input
@@ -653,6 +663,19 @@ export function AdminProblemsPage() {
                       value={form.memory_limit_mb}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, memory_limit_mb: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="problem-max-score">Điểm tối đa</Label>
+                    <Input
+                      id="problem-max-score"
+                      type="number"
+                      min={1}
+                      max={10000}
+                      value={form.max_score}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, max_score: e.target.value }))
                       }
                     />
                   </div>

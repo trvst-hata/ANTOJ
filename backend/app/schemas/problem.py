@@ -26,6 +26,7 @@ class ProblemSummaryResponse(BaseModel):
     difficulty: str
     time_limit_ms: int
     memory_limit_mb: int
+    max_score: int = 100
     is_public: bool
     contest_id: int | None = None
     org_id: int | None = None
@@ -78,6 +79,7 @@ class ProblemCreateRequest(BaseModel):
     difficulty: ProblemDifficulty = "EASY"
     time_limit_ms: int = Field(1000, gt=0)
     memory_limit_mb: int = Field(256, gt=0)
+    max_score: int = Field(100, ge=1, le=10000)
     is_public: bool = True
     contest_id: int | None = None
     tag_ids: list[int] = Field(default_factory=list)
@@ -93,6 +95,7 @@ class ProblemUpdateRequest(BaseModel):
     difficulty: ProblemDifficulty | None = None
     time_limit_ms: int | None = Field(None, gt=0)
     memory_limit_mb: int | None = Field(None, gt=0)
+    max_score: int | None = Field(None, ge=1, le=10000)
     is_public: bool | None = None
     contest_id: int | None = None
     tag_ids: list[int] | None = None
@@ -108,6 +111,7 @@ class ProblemUpdateRequest(BaseModel):
                 "difficulty",
                 "time_limit_ms",
                 "memory_limit_mb",
+                "max_score",
                 "is_public",
             }
             null_keys = sorted(k for k in non_nullable if k in data and data[k] is None)

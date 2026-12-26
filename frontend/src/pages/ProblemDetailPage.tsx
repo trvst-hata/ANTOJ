@@ -567,7 +567,15 @@ export function ProblemDetailPage() {
             )}
           </div>
 
-          <dl className="grid grid-cols-2 divide-x divide-y divide-[#dfe3ea] border-b border-[#dfe3ea] bg-[#f8fafc] text-xs sm:grid-cols-4 sm:divide-y-0">
+          <dl className="grid grid-cols-2 divide-x divide-y divide-[#dfe3ea] border-b border-[#dfe3ea] bg-[#f8fafc] text-xs sm:grid-cols-5 sm:divide-y-0">
+            <div className="px-3.5 py-2.5">
+              <dt className="text-[11px] uppercase tracking-wide text-slate-500">
+                Điểm tối đa
+              </dt>
+              <dd className="mt-0.5 font-mono font-semibold tabular-nums text-[#0f766e]">
+                {problem.max_score ?? 100} điểm
+              </dd>
+            </div>
             <div className="px-3.5 py-2.5">
               <dt className="text-[11px] uppercase tracking-wide text-slate-500">
                 Thời gian

@@ -2,6 +2,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import "katex/dist/katex.min.css";
 
@@ -17,14 +18,48 @@ const sanitizeSchema: typeof defaultSchema = {
   },
 };
 
+const htmlSanitizeSchema: typeof defaultSchema = {
+  ...sanitizeSchema,
+  tagNames: [
+    ...(defaultSchema.tagNames ?? []),
+    "div",
+    "span",
+    "u",
+    "mark",
+    "details",
+    "summary",
+    "figure",
+    "figcaption",
+    "center",
+    "small",
+    "sub",
+    "sup",
+  ],
+  attributes: {
+    ...sanitizeSchema.attributes,
+    "*": [...(defaultSchema.attributes?.["*"] ?? []), "className", "title"],
+    div: [...(defaultSchema.attributes?.div ?? []), "className", "align"],
+    span: [...(defaultSchema.attributes?.span ?? []), "className"],
+    img: ["src", "alt", "title", "width", "height", "loading", "className"],
+    a: ["href", "title", "target", "rel", "className"],
+  },
+  protocols: {
+    ...defaultSchema.protocols,
+    href: ["http", "https", "mailto"],
+    src: ["http", "https"],
+  },
+};
+
 interface MarkdownRendererProps {
   content?: string | null;
   className?: string;
+  allowHtml?: boolean;
 }
 
 export default function MarkdownRenderer({
   content,
   className = "",
+  allowHtml = false,
 }: MarkdownRendererProps) {
   if (!content || !content.trim()) {
     return (
@@ -40,8 +75,12 @@ export default function MarkdownRenderer({
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        // Thứ tự bắt buộc: sanitize TRƯỚC rồi mới render KaTeX (không dùng rehype-raw)
-        rehypePlugins={[[rehypeSanitize, sanitizeSchema], rehypeKatex]}
+        // sanitize LUÔN chạy trước KaTeX; khi allowHtml=true thì parse HTML bằng rehypeRaw trước sanitize (chặn script/on*/javascript:)
+        rehypePlugins={
+          allowHtml
+            ? [rehypeRaw, [rehypeSanitize, htmlSanitizeSchema], rehypeKatex]
+            : [[rehypeSanitize, sanitizeSchema], rehypeKatex]
+        }
         components={{
           h1: ({ children }) => (
             <h1 className="mt-4 border-b border-zinc-200 pb-1 text-xl font-bold text-slate-900 dark:border-zinc-700 dark:text-zinc-100">

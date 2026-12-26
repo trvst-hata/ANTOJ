@@ -8,6 +8,7 @@ import type {
   ContestRegistrationResponse,
   ContestStandingsResponse,
   ContestSummary,
+  ContestUpdatePayload,
 } from '../types/contest';
 import { apiRequest } from './api';
 
@@ -50,11 +51,13 @@ export async function fetchContestStandings(
 
 export async function registerContest(
   contestId: number,
+  password?: string,
 ): Promise<ContestRegistrationResponse> {
-  return apiRequest<ContestRegistrationResponse>(
+  return apiRequest<ContestRegistrationResponse, { password?: string }>(
     `/api/contests/${contestId}/register`,
     {
       method: 'POST',
+      body: password !== undefined ? { password } : undefined,
     },
   );
 }
@@ -66,6 +69,19 @@ export async function createContest(
     method: 'POST',
     body: payload,
   });
+}
+
+export async function updateContest(
+  contestId: number,
+  payload: ContestUpdatePayload,
+): Promise<ContestSummary> {
+  return apiRequest<ContestSummary, ContestUpdatePayload>(
+    `/api/contests/${contestId}`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  );
 }
 
 export async function attachContestProblem(

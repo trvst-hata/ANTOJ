@@ -5,6 +5,7 @@ import RegisterPage from './app/auth/register';
 import { AuthSkeleton } from './components/AuthSkeleton';
 import { TopBar } from './components/TopBar';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AboutPage } from './pages/AboutPage';
 import { AdminProblemsPage } from './pages/AdminProblemsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { ContestDetailPage } from './pages/ContestDetailPage';
@@ -16,11 +17,14 @@ import { LearningPage } from './pages/LearningPage';
 import { OrgDetailPage } from './pages/OrgDetailPage';
 import { ProblemDetailPage } from './pages/ProblemDetailPage';
 import { ProblemsPage } from './pages/ProblemsPage';
+import { ProposalsPage } from './pages/ProposalsPage';
 import { RatingsPage } from './pages/RatingsPage';
+import { ReportsPage } from './pages/ReportsPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import { SubmissionDetailPage } from './pages/SubmissionDetailPage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
+import { ToolsPage } from './pages/ToolsPage';
 import { UserProfilePage } from './pages/UserProfilePage';
 
 function AppRoutes() {
@@ -84,6 +88,10 @@ function AppRoutes() {
       <Route path="/problems" element={<ProblemsPage />} />
       <Route path="/problems/:code" element={<ProblemDetailPage />} />
       <Route path="/status" element={<SystemStatusPage />} />
+      <Route path="/about" element={<AboutPage />} />
+      <Route path="/proposals" element={<ProposalsPage />} />
+      <Route path="/tools" element={<ToolsPage />} />
+      <Route path="/reports" element={<ReportsPage />} />
       <Route path="/orgs" element={<CoursesPage />} />
       <Route path="/orgs/:orgId" element={<OrgDetailPage />} />
       <Route path="/ratings" element={<RatingsPage />} />

@@ -359,6 +359,7 @@ def create_problem_endpoint(
         difficulty=payload.difficulty,
         time_limit_ms=payload.time_limit_ms,
         memory_limit_mb=payload.memory_limit_mb,
+        max_score=payload.max_score,
         is_public=payload.is_public,
         contest_id=payload.contest_id,
         created_by=current_user.id,

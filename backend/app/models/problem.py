@@ -28,6 +28,9 @@ class Problem(Base):
     difficulty: Mapped[str] = mapped_column(String(20), nullable=False, default="EASY")
     time_limit_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=1000)
     memory_limit_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=256)
+    max_score: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=100, server_default=text("100")
+    )
     is_public: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("1")
     )

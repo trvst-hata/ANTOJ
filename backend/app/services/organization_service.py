@@ -556,6 +556,7 @@ def get_org_detail(
                     difficulty=p.difficulty,
                     time_limit_ms=p.time_limit_ms,
                     memory_limit_mb=p.memory_limit_mb,
+                    max_score=int(p.max_score or 100),
                     is_public=bool(p.is_public),
                     test_case_count=tc_total_map.get(p.id, 0),
                     sample_count=tc_sample_map.get(p.id, 0),
@@ -631,6 +632,7 @@ def get_org_detail(
                         if c.rating_calculated_at is not None
                         else None
                     ),
+                    has_password=bool(c.password_hash),
                     created_by=c.created_by,
                     created_at=as_utc_aware(c.created_at),
                 )
@@ -1114,6 +1116,7 @@ def _build_org_problem_item(db: Session, org_id: int, problem: Problem, current_
         difficulty=problem.difficulty,
         time_limit_ms=problem.time_limit_ms,
         memory_limit_mb=problem.memory_limit_mb,
+        max_score=int(problem.max_score or 100),
         is_public=bool(problem.is_public),
         test_case_count=tc_total,
         sample_count=tc_sample,
@@ -1151,6 +1154,7 @@ def create_org_problem(
         difficulty=payload.difficulty,
         time_limit_ms=payload.time_limit_ms,
         memory_limit_mb=payload.memory_limit_mb,
+        max_score=payload.max_score,
         is_public=False,
         org_id=org.id,
         created_by=current_user.id,
@@ -1318,12 +1322,16 @@ def create_org_contest(
             )
         resolved_problems.append(prob)
 
+    from app.core.security import hash_password
+
+    clean_password = payload.password.strip() if payload.password else ""
     contest = Contest(
         title=payload.title,
         description=payload.description.strip() if payload.description else None,
         start_time=start_utc,
         end_time=end_utc,
         is_rated=payload.is_rated,
+        password_hash=hash_password(clean_password) if clean_password else None,
         org_id=org.id,
         created_by=current_user.id,
     )
@@ -1362,6 +1370,7 @@ def create_org_contest(
         org_code=org.code,
         can_manage=True,
         is_rated=bool(contest.is_rated),
+        has_password=bool(contest.password_hash),
         created_by=contest.created_by,
         created_at=as_utc_aware(contest.created_at),
     )

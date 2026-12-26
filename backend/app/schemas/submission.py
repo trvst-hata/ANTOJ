@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 SupportedLanguage = Literal["c", "cpp", "python", "java", "javascript"]
 SubmissionStatus = Literal["Pending", "Judging", "Completed", "Failed"]
-SubmissionVerdict = Literal["AC", "WA", "TLE", "MLE", "RE", "CE"]
+SubmissionVerdict = Literal["AC", "PA", "WA", "TLE", "MLE", "RE", "CE"]
 RunCodeStatus = Literal["OK", "CE", "RE", "TLE", "MLE", "FAILED"]
 
 
@@ -106,6 +106,8 @@ class SubmissionSummaryResponse(BaseModel):
     verdict: SubmissionVerdict | None = None
     execution_time_ms: int | None = None
     memory_kb: int | None = None
+    score: float = 0.0
+    max_score: int = 100
     passed_test_cases: int = 0
     total_test_cases: int = 0
     created_at: datetime
@@ -136,6 +138,8 @@ class SubmissionDetailResponse(BaseModel):
     verdict: SubmissionVerdict | None = None
     execution_time_ms: int | None = None
     memory_kb: int | None = None
+    score: float = 0.0
+    max_score: int = 100
     compile_error: str | None = None
     passed_test_cases: int = 0
     total_test_cases: int = 0

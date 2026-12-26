@@ -250,6 +250,7 @@ class OrgProblemCreateRequest(BaseModel):
     difficulty: ProblemDifficulty = "EASY"
     time_limit_ms: int = Field(default=1000, gt=0)
     memory_limit_mb: int = Field(default=256, gt=0)
+    max_score: int = Field(default=100, ge=1, le=10000)
     test_cases: list[OrgTestCaseCreateRequest] = Field(default_factory=list)
 
     @field_validator("code")
@@ -279,6 +280,7 @@ class OrgProblemItem(BaseModel):
     difficulty: str
     time_limit_ms: int
     memory_limit_mb: int
+    max_score: int = 100
     is_public: bool
     test_case_count: int = 0
     sample_count: int = 0
@@ -292,6 +294,7 @@ class OrgContestCreateRequest(BaseModel):
     start_time: datetime
     end_time: datetime
     is_rated: bool = False
+    password: str | None = Field(default=None, max_length=100)
     problem_codes: list[str] = Field(default_factory=list)
 
     @field_validator("title")

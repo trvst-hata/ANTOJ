@@ -30,6 +30,7 @@ interface AuthContextValue {
   notice: AuthNotice | null;
   login: (payload: LoginRequest) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
+  refreshUser: () => Promise<void>;
   register: (payload: RegisterRequest) => Promise<RegisterResult>;
   logout: (customNotice?: AuthNotice) => void;
   clearNotice: () => void;
@@ -304,6 +305,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNotice(null);
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const fresh = await authService.getMe();
+      const storedToken = tokenStorage.getToken();
+      if (storedToken) {
+        tokenStorage.saveSession(storedToken, 'Bearer', fresh);
+        setUser(fresh);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -314,12 +328,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       notice,
       login,
       loginWithToken,
+      refreshUser,
       register,
       logout,
       clearNotice,
       setNotice,
     }),
-    [status, user, token, tokenType, claims, notice, login, loginWithToken, register, logout, clearNotice],
+    [status, user, token, tokenType, claims, notice, login, loginWithToken, refreshUser, register, logout, clearNotice],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

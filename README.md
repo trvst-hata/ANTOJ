@@ -31,10 +31,10 @@ done
 
 | Mã SV | Họ và tên | GitHub | Email commit | Vai trò |
 |---|---|---|---|---|
-| 25S1020074 | Lê Thị Nhật | lenhat0201 | [lnhat4109@gmail.com] | Nhóm trưởng |
-| 25S1020092 | Bùi Anh Tài | trvst-hata | [buianhtaiyc@gmail.com, 341230956+trvst-hata@users.noreply.github.com] | Tech Lead |
-| 25S1020006 | [Ngô Mai Anh] | [maianh2347] | [maianh2347@gmail.com] | Thành viên |
-| 25S1020109 | [Dương Thị Thanh Trúc] | [ThanhTruc39] | [trucduong860@gmail.com] | Thành viên |
+| 25S1020074 | Lê Thị Nhật | lenhat0201 | lnhat4109@gmail.com | Nhóm trưởng |
+| 25S1020092 | Bùi Anh Tài | trvst-hata | buianhtaiyc@gmail.com, 341230956+trvst-hata@users.noreply.github.com | Tech Lead |
+| 25S1020109 | Dương Thị Thanh Trúc | ThanhTruc39 | trucduong860@gmail.com | Thành viên |
+| 25S1020006 | Ngô Mai Anh | maianh2347 | maianh2347@gmail.com | Thành viên |
 
 ## Phân công và đóng góp
 
